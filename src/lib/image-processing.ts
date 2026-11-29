@@ -29,6 +29,28 @@ export const CONTENT_IMAGE_MAX_DIMENSION = 1200
 /** Formats that must NOT be re-encoded: loss of animation or vector data. */
 const SKIP_MIME_PREFIXES = ['image/gif', 'image/svg', 'image/apng']
 
+/**
+ * Formats that can carry an alpha channel. JPEG cannot, so a JPEG source is
+ * opaque by construction and needs no pixel scan.
+ */
+const ALPHA_CAPABLE_PREFIXES = ['image/png', 'image/webp', 'image/avif']
+
+export function mayContainAlpha(mimeType: string): boolean {
+  return ALPHA_CAPABLE_PREFIXES.some((p) => mimeType.startsWith(p))
+}
+
+/**
+ * True when any pixel's alpha is below 255 (the source has transparency that
+ * a lossy opaque format such as JPEG would destroy).
+ */
+export function hasTransparency(imageData: { data: Uint8ClampedArray }): boolean {
+  const { data } = imageData
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 255) return true
+  }
+  return false
+}
+
 /** Compute target dimensions within maxDimension, never upscaling. */
 export function computeTargetDimensions(
   width: number,
@@ -113,11 +135,37 @@ export async function processImageForUpload(
       return { file: out, width, height, processed: true }
     }
 
-    // WebP was not a win. Resizing alone still helps — encode to JPEG for
-    // opaque raster sources; keep the original when nothing changed.
+    // WebP was not a win. Resizing alone still helps — but the fallback codec
+    // depends on opacity: JPEG is opaque and would flatten any transparency,
+    // so a JPEG encode is allowed only when opacity is established.
     if (!needsResize) {
       return { file, width, height, processed: false }
     }
+
+    let isOpaque = !mayContainAlpha(file.type)
+    if (!isOpaque) {
+      try {
+        isOpaque = !hasTransparency(ctx.getImageData(0, 0, width, height))
+      } catch {
+        // Pixel read unavailable: treat as possibly transparent (safe side).
+        isOpaque = false
+      }
+    }
+
+    if (!isOpaque) {
+      // Transparent source: try lossless PNG (alpha preserved). Use it only
+      // when it is actually smaller than the original; otherwise upload the
+      // untouched original rather than flatten transparency or inflate bytes.
+      const pngBlob = await canvasToBlob(canvas, 'image/png')
+      if (pngBlob && pngBlob.size < file.size) {
+        const out = new File([pngBlob], replaceExtension(file.name, 'png'), {
+          type: 'image/png',
+        })
+        return { file: out, width, height, processed: true }
+      }
+      return { file, width, height, processed: false }
+    }
+
     const jpegBlob = await canvasToBlob(canvas, 'image/jpeg', Math.min(0.92, quality + 0.08))
     if (jpegBlob && jpegBlob.size < file.size) {
       const out = new File([jpegBlob], replaceExtension(file.name, 'jpg'), {
@@ -134,7 +182,7 @@ export async function processImageForUpload(
 function canvasToBlob(
   canvas: HTMLCanvasElement,
   type: string,
-  quality: number,
+  quality?: number,
 ): Promise<Blob | null> {
   return new Promise((resolve) => {
     try {

@@ -1,8 +1,22 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
   computeTargetDimensions,
   shouldSkipProcessing,
+  hasTransparency,
+  mayContainAlpha,
 } from '../src/lib/image-processing'
+
+const read = (rel: string) => readFileSync(rel, 'utf8')
+
+function imageData(alphaValues: number[]): { data: Uint8ClampedArray } {
+  // RGBA rows: [r, g, b, alpha] per pixel.
+  const data = new Uint8ClampedArray(alphaValues.length * 4)
+  alphaValues.forEach((alpha, i) => {
+    data[i * 4 + 3] = alpha
+  })
+  return { data }
+}
 
 describe('computeTargetDimensions', () => {
   it('never upscales', () => {
@@ -36,5 +50,29 @@ describe('shouldSkipProcessing', () => {
     expect(shouldSkipProcessing('image/jpeg', 3_000_000, 200_000)).toBe(false)
     expect(shouldSkipProcessing('image/png', 3_000_000, 200_000)).toBe(false)
     expect(shouldSkipProcessing('image/webp', 3_000_000, 200_000)).toBe(false)
+  })
+})
+
+describe('transparency safety (JPEG fallback must never flatten alpha)', () => {
+  it('detects any alpha value below 255 as transparent', () => {
+    expect(hasTransparency(imageData([255, 255, 255]))).toBe(false)
+    expect(hasTransparency(imageData([254]))).toBe(true)
+    expect(hasTransparency(imageData([0]))).toBe(true)
+    expect(hasTransparency(imageData([]))).toBe(false)
+  })
+
+  it('treats only alpha-capable formats as potentially transparent', () => {
+    expect(mayContainAlpha('image/png')).toBe(true)
+    expect(mayContainAlpha('image/webp')).toBe(true)
+    expect(mayContainAlpha('image/avif')).toBe(true)
+    // JPEG has no alpha channel: opaque by construction.
+    expect(mayContainAlpha('image/jpeg')).toBe(false)
+  })
+
+  it('never encodes a transparent source to JPEG (source-scan guard)', () => {
+    const src = read('src/lib/image-processing.ts')
+    // The JPEG fallback must be gated behind an established-opaque check.
+    expect(src).toMatch(/isOpaque[\s\S]{0,1500}image\/jpeg/)
+    expect(src).not.toMatch(/image\/jpeg[\s\S]{0,200}hasTransparency/)
   })
 })
