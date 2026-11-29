@@ -67,8 +67,8 @@ export async function invalidateArticlePaths(opts: {
     revalidatePath('/')
     // The listing's cached card data and the article page's cached related
     // selections are tagged; purge them together with the route.
-    revalidateTag('articles-list')
-    revalidateTag('article-related')
+    revalidateTag('articles-list', 'max')
+    revalidateTag('article-related', 'max')
     invalidated.push('/articles', '/')
 
     return { ok: true, invalidated }
@@ -96,7 +96,7 @@ export async function revalidateAllArticles(): Promise<InvalidationResult> {
     await assertIsAdmin()
     revalidatePath('/articles', 'layout')
     revalidatePath('/')
-    revalidateTag('articles-list')
+    revalidateTag('articles-list', 'max')
     return { ok: true, invalidated: ['/articles', '/'] }
   } catch (e) {
     return {

@@ -17,7 +17,7 @@ describe('related articles render path', () => {
     expect(page).toMatch(/tags:\s*\[\s*["']article-related["']\s*\]/)
 
     const action = read('src/actions/revalidate.ts')
-    expect(action).toContain("revalidateTag('article-related')")
+    expect(action).toContain("revalidateTag('article-related', 'max')")
   })
 
   it('declares responsive sizes for the related-card images', () => {

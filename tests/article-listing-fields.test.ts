@@ -20,7 +20,7 @@ describe('articles listing ships card data only', () => {
     expect(listing).toContain('unstable_cache')
     expect(listing).toContain("tags: ['articles-list']")
     const action = read('src/actions/revalidate.ts')
-    expect(action).toContain("revalidateTag('articles-list')")
+    expect(action).toContain("revalidateTag('articles-list', 'max')")
   })
 
   it('keeps filter- and sort-dependent behavior (no force-static)', () => {
