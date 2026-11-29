@@ -147,7 +147,7 @@ describe('Supabase DB-trigger contract', () => {
     const res = await POST(req)
     expect([200, 500]).toContain(res.status)
     if (res.status === 200) {
-      expect(calledPaths().filter((p) => p.startsWith('/articles/'))).toHaveLength(0)
+      expect(calledPaths().filter((p: string) => p.startsWith('/articles/'))).toHaveLength(0)
     }
   })
 })
