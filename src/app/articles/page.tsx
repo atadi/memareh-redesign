@@ -6,11 +6,15 @@ import { ArticlesSidebar } from '@/components/articles/ArticlesSidebar'
 import { BookOpen } from 'lucide-react'
 import { getSiteUrl } from '@/lib/config'
 import { buildArticlesIndexMetadata } from '@/lib/seo'
+import {
+  normalizeSearchQuery,
+  articleMatchesQuery,
+} from '@/lib/article-search'
 
 export const revalidate = 300
 
 interface PageProps {
-  searchParams: Promise<{ category?: string; sort?: string }>
+  searchParams: Promise<{ category?: string; sort?: string; q?: string }>
 }
 
 /**
@@ -70,22 +74,31 @@ const getCachedArticleCards = unstable_cache(
 )
 
 export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
-  const { category, sort } = await searchParams
-  return buildArticlesIndexMetadata(getSiteUrl(), { category, sort })
+  const { category, sort, q } = await searchParams
+  return buildArticlesIndexMetadata(getSiteUrl(), { category, sort, q })
 }
 
 export default async function ArticlesPage({ searchParams }: PageProps) {
-  const { category, sort } = await searchParams
+  const { category, sort, q: rawQuery } = await searchParams
   const activeCategory = category && category !== 'all' ? category : 'all'
   const activeSort = sort === 'popular' ? 'popular' : 'newest'
+  // Normalized in memory (trim, fold Arabic/Persian variants, cap length);
+  // empty means "no search" and behaves exactly like the plain listing.
+  const searchQuery = normalizeSearchQuery(rawQuery)
 
-  let articles: ArticleCardRow[] = []
+  let allCards: ArticleCardRow[] = []
   let error: { message: string } | null = null
   try {
-    articles = await getCachedArticleCards(activeCategory, activeSort)
+    allCards = await getCachedArticleCards(activeCategory, activeSort)
   } catch (e) {
     error = { message: e instanceof Error ? e.message : 'خطای غیرمنتظره' }
   }
+
+  // In-memory filter over the SAME cached lightweight card dataset —
+  // no per-term database query and no unbounded cache keys.
+  const articles = searchQuery
+    ? allCards.filter((article) => articleMatchesQuery(article, searchQuery))
+    : allCards
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -100,22 +113,50 @@ export default async function ArticlesPage({ searchParams }: PageProps) {
           <ArticlesSidebar />
 
           <main className="lg:w-3/4">
-            <h1 className="text-3xl font-bold text-gray-900 mb-6">مقالات برقکاری</h1>
+            {searchQuery ? (
+              <div className="mb-6">
+                <h1 className="text-3xl font-bold text-gray-900 mb-2">نتایج جستجو</h1>
+                <p className="text-gray-600">
+                  {articles.length > 0
+                    ? `${articles.length} مقاله برای جستجوی «${searchQuery}» پیدا شد`
+                    : 'مقاله‌ای مطابق جستجوی شما پیدا نشد.'}
+                </p>
+                {articles.length === 0 && (
+                  <a
+                    href={clearSearchHref(activeCategory, activeSort)}
+                    className="inline-block mt-3 text-blue-600 hover:underline"
+                  >
+                    حذف عبارت جستجو و مشاهده همه مقالات
+                  </a>
+                )}
+              </div>
+            ) : (
+              <h1 className="text-3xl font-bold text-gray-900 mb-6">مقالات برقکاری</h1>
+            )}
             {articles && articles.length > 0 ? (
               <div className="grid md:grid-cols-2 gap-6">
                 {articles.map((article) => (
                   <ArticleCard key={article.id} article={article} />
                 ))}
               </div>
-            ) : (
+            ) : !searchQuery ? (
               <div className="text-center py-12 bg-white rounded-xl">
                 <BookOpen className="w-16 h-16 text-gray-300 mx-auto mb-4" />
                 <p className="text-gray-500">مقاله‌ای یافت نشد</p>
               </div>
-            )}
+            ) : null}
           </main>
         </div>
       </div>
     </div>
   )
+}
+
+/** URL that clears the search while keeping category and sorting. */
+function clearSearchHref(category: string, sort: string): string {
+  const sp = new URLSearchParams()
+  if (category !== 'all') sp.set('category', category)
+  if (sort !== 'newest') sp.set('sort', sort)
+  const qs = sp.toString()
+  return qs ? `/articles?${qs}` : '/articles'
 }

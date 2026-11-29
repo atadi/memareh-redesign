@@ -295,15 +295,18 @@ export function buildPrivateMetadata(title: string): Metadata {
 
 export function buildArticlesIndexMetadata(
   siteUrl: string,
-  filters?: { category?: string; sort?: string },
+  filters?: { category?: string; sort?: string; q?: string },
 ): Metadata {
+  const hasQuery = typeof filters?.q === 'string' && filters.q.trim().length > 0
   const filtered = Boolean(
     (filters?.category && filters.category !== 'all') ||
-      (filters?.sort && filters.sort !== 'newest'),
+      (filters?.sort && filters.sort !== 'newest') ||
+      hasQuery,
   )
   const title = 'مقالات برقکاری'
   const description =
     'آموزش‌ها و نکات ایمنی برقکاری ساختمان، عیب‌یابی و نگهداری تاسیسات برقی از معماره.'
+  // Canonical stays the plain listing index even for search-result URLs.
   const url = `${siteUrl}/articles`
   return {
     title,
