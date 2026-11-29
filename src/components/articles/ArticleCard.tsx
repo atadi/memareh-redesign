@@ -1,5 +1,3 @@
-'use client'
-
 import Link from 'next/link'
 import Image from 'next/image'
 import { 
@@ -42,12 +40,12 @@ interface ArticleCardProps {
     title: string
     slug: string
     excerpt: string
-    featured_image?: string
+    featured_image?: string | null
     category: string
     view_count: number
-    reading_time?: number
+    reading_time?: number | null
     published_at: string
-    author_name?: string
+    author_name?: string | null
     averageRating?: number
     ratingCount?: number
     _count?: {

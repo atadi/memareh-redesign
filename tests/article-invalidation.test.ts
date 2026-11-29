@@ -12,7 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mock the Next.js cache API and the server-only admin guard BEFORE importing the action.
 // Use inline vi.fn() inside the factories (they are hoisted above top-level consts).
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
 vi.mock('@/lib/admin/guard', () => ({ assertIsAdmin: vi.fn() }))
 
 import {
@@ -20,15 +20,17 @@ import {
   revalidateArticle,
   revalidateAllArticles,
 } from '@/actions/revalidate'
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag } from 'next/cache'
 import { assertIsAdmin } from '@/lib/admin/guard'
 
 // Typed handles to the vitest mocks (vi.mock replaces these at runtime).
 const mockedRevalidatePath = vi.mocked(revalidatePath)
+const mockedRevalidateTag = vi.mocked(revalidateTag)
 const mockedAssertIsAdmin = vi.mocked(assertIsAdmin)
 
 beforeEach(() => {
   mockedRevalidatePath.mockClear()
+  mockedRevalidateTag.mockClear()
   mockedAssertIsAdmin.mockReset()
   mockedAssertIsAdmin.mockResolvedValue({ id: 'admin-1' } as any)
 })
@@ -88,6 +90,7 @@ describe('invalidateArticlePaths — authorization + failure surfacing', () => {
     expect(res.error).toBe('Forbidden')
     expect(res.invalidated).toEqual([])
     expect(mockedRevalidatePath).not.toHaveBeenCalled()
+    expect(mockedRevalidateTag).not.toHaveBeenCalled()
   })
 
   it('unexpected admin-guard error is surfaced, not swallowed', async () => {
@@ -96,6 +99,21 @@ describe('invalidateArticlePaths — authorization + failure surfacing', () => {
     expect(res.ok).toBe(false)
     expect(res.error).toBe('boom')
     expect(mockedRevalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('tag invalidation contract', () => {
+  it('article mutations purge the listing and related-article data-cache tags', async () => {
+    await invalidateArticlePaths({ slug: 'foo-bar' })
+    expect(mockedRevalidateTag.mock.calls.map((c: unknown[]) => c[0])).toEqual([
+      'articles-list',
+      'article-related',
+    ])
+  })
+
+  it('revalidateAllArticles purges the listing tag', async () => {
+    await revalidateAllArticles()
+    expect(mockedRevalidateTag.mock.calls.map((c: unknown[]) => c[0])).toEqual(['articles-list'])
   })
 })
 

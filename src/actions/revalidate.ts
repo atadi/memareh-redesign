@@ -21,7 +21,7 @@
 // which is exactly what we need. (A Route Handler would also work, but the Server Action is
 // the correct boundary here because it runs within the authenticated admin request.)
 
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, revalidateTag } from 'next/cache'
 import { assertIsAdmin } from '@/lib/admin/guard'
 
 export interface InvalidationResult {
@@ -65,6 +65,10 @@ export async function invalidateArticlePaths(opts: {
     // List + homepage always reflect an article change.
     revalidatePath('/articles')
     revalidatePath('/')
+    // The listing's cached card data and the article page's cached related
+    // selections are tagged; purge them together with the route.
+    revalidateTag('articles-list')
+    revalidateTag('article-related')
     invalidated.push('/articles', '/')
 
     return { ok: true, invalidated }
@@ -92,6 +96,7 @@ export async function revalidateAllArticles(): Promise<InvalidationResult> {
     await assertIsAdmin()
     revalidatePath('/articles', 'layout')
     revalidatePath('/')
+    revalidateTag('articles-list')
     return { ok: true, invalidated: ['/articles', '/'] }
   } catch (e) {
     return {

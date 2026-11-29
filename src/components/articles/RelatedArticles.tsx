@@ -1,9 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { createClient } from '@/lib/supabase/client'
+import { useState } from 'react'
 import {
   BookOpen,
   Clock,
@@ -12,11 +11,7 @@ import {
   Star,
 } from 'lucide-react'
 
-interface RelatedArticlesProps {
-  currentArticleId: string
-}
-
-interface RelatedArticle {
+export interface RelatedArticle {
   id: string
   title: string
   slug: string | null
@@ -28,75 +23,15 @@ interface RelatedArticle {
   ratings: { rating: number }[]
 }
 
-export function RelatedArticles({ currentArticleId }: RelatedArticlesProps) {
-  const [articles, setArticles] = useState<RelatedArticle[]>([])
-  const [loading, setLoading] = useState(true)
-  const supabase = useMemo(() => createClient(), [])
+interface RelatedArticlesProps {
+  /**
+   * Editorial selections, resolved server-side inside the ISR render.
+   * Previously this component fetched Supabase on every article view.
+   */
+  articles: RelatedArticle[]
+}
 
-  useEffect(() => {
-    let active = true
-
-    const loadRelatedArticles = async () => {
-      const { data, error } = await supabase
-        .from('article_related_articles')
-        .select(`
-          position,
-          related_article:articles!article_related_articles_related_article_id_fkey(
-            id,
-            title,
-            slug,
-            excerpt,
-            featured_image,
-            view_count,
-            reading_time,
-            author:profiles(display_name),
-            ratings:article_ratings(rating)
-          )
-        `)
-        .eq('article_id', currentArticleId)
-        .order('position', { ascending: true })
-
-      if (!active) return
-
-      const visibleArticles = (data ?? [])
-        .map((relation) => {
-          const related = Array.isArray(relation.related_article)
-            ? relation.related_article[0]
-            : relation.related_article
-          return related as unknown as RelatedArticle | null
-        })
-        .filter((article): article is RelatedArticle => Boolean(article))
-
-      if (error) {
-        console.error('[related-articles] failed to load:', error)
-      }
-      setArticles(visibleArticles)
-      setLoading(false)
-    }
-
-    void loadRelatedArticles()
-    return () => {
-      active = false
-    }
-  }, [currentArticleId, supabase])
-
-  if (loading) {
-    return (
-      <div className="bg-white rounded-xl shadow-lg p-8">
-        <h3 className="text-2xl font-bold mb-6">مقالات مرتبط</h3>
-        <div className="grid md:grid-cols-3 gap-6">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="animate-pulse">
-              <div className="bg-gray-200 h-48 rounded-lg mb-4" />
-              <div className="bg-gray-200 h-4 rounded w-3/4 mb-2" />
-              <div className="bg-gray-200 h-4 rounded w-1/2" />
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
-
+export function RelatedArticles({ articles }: RelatedArticlesProps) {
   if (articles.length === 0) return null
 
   return (
@@ -191,10 +126,16 @@ function ArticleImage({ src, alt }: { src: string; alt: string }) {
 
   return (
     <div className="aspect-video relative overflow-hidden">
+      {/*
+        Card width is ~245-283px on md+ (3 columns inside max-w-4xl) and
+        single-column below md. Without `sizes`, next/image defaulted to
+        100vw and downloaded ~1080px-wide variants for a ~250px slot.
+      */}
       <Image
         src={src}
         alt={alt}
         fill
+        sizes="(max-width: 768px) 90vw, 283px"
         onError={() => setImgError(true)}
         className="object-cover object-top group-hover:scale-105 transition-transform duration-300"
       />

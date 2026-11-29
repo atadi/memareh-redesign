@@ -96,7 +96,7 @@ interface ArticleEditorProps {
 type RelatedArticleSelection = EditorialRelatedArticle
 
 export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps) {
-  const supabase = createClient()
+  const supabase = useMemo(() => createClient(), [])
   // Canonical production origin from app config — never the browser origin.
   const siteUrl = getSiteUrl()
   const { register, handleSubmit, setValue, watch, trigger } = useForm({
@@ -236,37 +236,69 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
     )
   }
 
-  const searchRelatedArticles = async (query: string) => {
-    setLoadingRelatedArticles(true)
-    let request = supabase
-      .from('articles')
-      .select('id, title, slug, category')
-      .eq('status', 'published')
-      .order('title')
-      .limit(20)
+  // ---- Related-article candidate search ------------------------------------
+  //
+  // The candidate pool is ALL eligible published articles (lightweight fields),
+  // fetched once per editor session and filtered locally on every keystroke.
+  // Selections must survive query changes, so filtering happens against the
+  // cached pool — never against a search-limited request.
 
-    if (article?.id) request = request.neq('id', article.id)
-    const { data, error } = await request
-    if (error) {
-      console.error('[related-articles] failed to search:', error)
-      setRelatedArticleCandidates([])
-    } else {
-      setRelatedArticleCandidates(
-        filterEditorialRelatedCandidates(
-          data ?? [],
-          article?.id,
-          selectedRelatedArticles,
-          query,
-        ),
-      )
-    }
-    setLoadingRelatedArticles(false)
-  }
+  const relatedArticlesCacheRef = useRef<RelatedArticleSelection[] | null>(null)
+  const relatedSearchTokenRef = useRef(0)
+  const [relatedSearchError, setRelatedSearchError] = useState(false)
+  const [relatedRetryTick, setRelatedRetryTick] = useState(0)
+
+  const filterRelatedCandidates = useCallback(
+    (pool: RelatedArticleSelection[]) =>
+      filterEditorialRelatedCandidates(
+        pool,
+        article?.id,
+        selectedRelatedArticles,
+        relatedArticleSearch,
+      ),
+    [article?.id, selectedRelatedArticles, relatedArticleSearch],
+  )
 
   useEffect(() => {
     if (activeTab !== 'advanced') return
-    void searchRelatedArticles(relatedArticleSearch)
-  }, [activeTab, relatedArticleSearch, article?.id, selectedRelatedArticles])
+
+    // Serve from the cached pool synchronously: no request, no stale results.
+    if (relatedArticlesCacheRef.current) {
+      setRelatedSearchError(false)
+      setLoadingRelatedArticles(false)
+      setRelatedArticleCandidates(filterRelatedCandidates(relatedArticlesCacheRef.current))
+      return
+    }
+
+    const token = ++relatedSearchTokenRef.current
+    setLoadingRelatedArticles(true)
+    setRelatedSearchError(false)
+    void (async () => {
+      let request = supabase
+        .from('articles')
+        .select('id, title, slug, category')
+        .eq('status', 'published')
+        .order('title')
+        .limit(1000)
+
+      if (article?.id) request = request.neq('id', article.id)
+      const { data, error } = await request
+
+      // Ignore results from a superseded run (stale async guard).
+      if (token !== relatedSearchTokenRef.current) return
+
+      if (error) {
+        console.error('[related-articles] failed to search:', error)
+        setRelatedSearchError(true)
+        setRelatedArticleCandidates([])
+      } else {
+        const pool = (data ?? []) as RelatedArticleSelection[]
+        relatedArticlesCacheRef.current = pool
+        setRelatedArticleCandidates(filterRelatedCandidates(pool))
+      }
+      setLoadingRelatedArticles(false)
+    })()
+  }, [activeTab, filterRelatedCandidates, article?.id, supabase, relatedRetryTick])
 
   const loadAuthors = async () => {
     const { data } = await supabase
@@ -1586,7 +1618,23 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
               </p>
             )}
 
-            {selectedRelatedArticles.length < 3 && (relatedArticleSearch.trim() || relatedArticleCandidates.length > 0) && (
+            {selectedRelatedArticles.length < 3 && relatedSearchError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+                <p className="text-sm text-red-700">خطا در جستجوی مقالات. دوباره تلاش کنید.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    relatedArticlesCacheRef.current = null
+                    setRelatedRetryTick(t => t + 1)
+                  }}
+                  className="mt-1 text-xs text-red-700 underline"
+                >
+                  تلاش مجدد
+                </button>
+              </div>
+            )}
+
+            {selectedRelatedArticles.length < 3 && !relatedSearchError && (relatedArticleSearch.trim() || relatedArticleCandidates.length > 0) && (
               <div className="max-h-52 overflow-y-auto rounded-lg border divide-y">
                 {loadingRelatedArticles ? (
                   <p className="p-3 text-sm text-gray-500">در حال جستجو...</p>

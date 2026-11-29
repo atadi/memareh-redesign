@@ -1,5 +1,6 @@
 import { sanitizeHtml } from '@/lib/html-sanitizer'
 import { scopeArticleCss } from '@/lib/article-css'
+import { markContentImagesLazy } from '@/lib/article-images'
 
 interface ArticleContentProps {
   content: string
@@ -14,6 +15,12 @@ interface ArticleContentProps {
    * buffer in preview. It is validated and scoped here — never emitted raw.
    */
   customCss?: string | null
+  /**
+   * When the page renders an eager hero image above the content, all body
+   * images are below the fold and lazy-load. Render-time attribute only —
+   * stored article HTML is never modified.
+   */
+  lazyImages?: boolean
 }
 
 /**
@@ -24,9 +31,10 @@ interface ArticleContentProps {
  * per-article <style> block below, so local CSS can intentionally override the
  * global design — but only inside this article's scope.
  */
-export function ArticleContent({ content, articleId, customCss }: ArticleContentProps) {
+export function ArticleContent({ content, articleId, customCss, lazyImages }: ArticleContentProps) {
   const scopeId = articleId ?? 'preview'
   const scopedCss = customCss ? scopeArticleCss(customCss, scopeId) : ''
+  const safeHtml = markContentImagesLazy(sanitizeHtml(content), { lazyAll: Boolean(lazyImages) })
 
   return (
     <div className="article-content" data-article-id={scopeId}>
@@ -36,7 +44,7 @@ export function ArticleContent({ content, articleId, customCss }: ArticleContent
           dangerouslySetInnerHTML={{ __html: scopedCss }}
         />
       )}
-      <div dangerouslySetInnerHTML={{ __html: sanitizeHtml(content) }} />
+      <div dangerouslySetInnerHTML={{ __html: safeHtml }} />
     </div>
   )
 }

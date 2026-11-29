@@ -29,8 +29,11 @@ const siteUrl = getSiteUrl();
  * Wrapped in `unstable_cache` so that ISR regeneration (every `revalidate`
  * seconds) reuses the cached Supabase result instead of hitting the database on
  * every regeneration. Keyed by slug; `revalidate = 300` mirrors the page's
- * revalidation window, and `tags: ['article', slug]` lets an explicit
+ * revalidation window, and `tags: ['article']` lets an explicit
  * `revalidateTag('article')` purge it when content changes.
+ *
+ * Both the page render and `generateMetadata` share this single cached fetch —
+ * metadata used to issue its own duplicate Supabase query per regeneration.
  */
 const getCachedArticle = unstable_cache(
   async (slug: string) => {
@@ -49,6 +52,51 @@ const getCachedArticle = unstable_cache(
   { revalidate: 300, tags: ["article"] },
 );
 
+/**
+ * Editorial related articles for one article, cached server-side.
+ *
+ * Previously the client fetched this on every article view (an extra
+ * Supabase request + skeleton flash after hydration). The same public
+ * (anon-key) query now runs inside the ISR render.
+ */
+const getCachedRelatedArticles = unstable_cache(
+  async (articleId: string) => {
+    const supabase = createPublicClient();
+    const { data, error } = await supabase
+      .from("article_related_articles")
+      .select(
+        `
+        position,
+        related_article:articles!article_related_articles_related_article_id_fkey(
+          id,
+          title,
+          slug,
+          excerpt,
+          featured_image,
+          view_count,
+          reading_time,
+          author:profiles(display_name),
+          ratings:article_ratings(rating)
+        )
+      `,
+      )
+      .eq("article_id", articleId)
+      .order("position", { ascending: true });
+
+    if (error) return [];
+    return (data ?? [])
+      .map((relation: { related_article: unknown }) => {
+        const related = Array.isArray(relation.related_article)
+          ? relation.related_article[0]
+          : relation.related_article;
+        return related ?? null;
+      })
+      .filter((related): related is NonNullable<typeof related> => Boolean(related));
+  },
+  ["article-related"],
+  { revalidate: 300, tags: ["article-related"] },
+);
+
 // -----------------------------
 // Metadata SEO
 // -----------------------------
@@ -58,16 +106,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const supabase = createPublicClient();
-
-  const { data: article } = await supabase
-    .from("articles")
-    .select(
-      "slug, title, excerpt, featured_image, featured_image_alt, published_at, updated_at, meta_title, meta_description, meta_keywords, og_image",
-    )
-    .eq("slug", slug)
-    .eq("status", "published")
-    .single();
+  const { data: article } = await getCachedArticle(slug);
 
   if (!article) {
     return {
@@ -91,7 +130,6 @@ export default async function ArticlePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const supabase = createPublicClient();
 
   const { data: article, error } = await getCachedArticle(slug);
 
@@ -99,52 +137,72 @@ export default async function ArticlePage({
     notFound();
   }
 
-  const { data: commentRows } = await supabase
-    .from("article_comments")
-    .select("*")
-    .eq("article_id", article.id)
-    .eq("status", "approved")
-    .order("created_at", { ascending: false });
+  const supabase = createPublicClient();
 
-  // Resolve comment author names from profiles + admin check
-  const userIds = [...new Set((commentRows ?? []).map((c: any) => c.user_id).filter(Boolean))]
+  const [commentRows, relatedArticles] = await Promise.all([
+    supabase
+      .from("article_comments")
+      .select("*")
+      .eq("article_id", article.id)
+      .eq("status", "approved")
+      .order("created_at", { ascending: false }),
+    getCachedRelatedArticles(article.id),
+  ]);
 
-  const { data: profiles } = await supabase
-    .from("profiles")
-    .select("id, display_name")
-    .in("id", userIds)
+  // Resolve comment author names from profiles + admin check.
+  // Both extra queries are skipped entirely when no comment has a user id.
+  const userIds = [
+    ...new Set(
+      ((commentRows.data as { user_id?: string }[] | null) ?? [])
+        .map((c) => c.user_id)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+
+  const [profiles, adminCheck] = userIds.length
+    ? await Promise.all([
+        supabase.from("profiles").select("id, display_name").in("id", userIds),
+        supabase.rpc("check_admin_users", { user_ids: userIds }),
+      ])
+    : [{ data: [] }, { data: [] }];
+
   const profileMap = Object.fromEntries(
-    (profiles ?? []).map((p: any) => [p.id, p]),
-  )
+    ((profiles.data as { id: string; display_name: string }[] | null) ?? []).map(
+      (p) => [p.id, p],
+    ),
+  );
 
-  const { data: adminCheck } = await supabase
-    .rpc("check_admin_users", { user_ids: userIds })
   const adminMap = Object.fromEntries(
-    (adminCheck ?? []).filter((a: any) => a.is_admin).map((a: any) => [a.user_id, true]),
-  )
+    ((adminCheck.data as { user_id: string; is_admin: boolean }[] | null) ?? [])
+      .filter((a) => a.is_admin)
+      .map((a) => [a.user_id, true]),
+  );
 
-  const comments = (commentRows ?? []).map((c: any) => {
-    let full_name: string
-    if (c.user_id) {
-      full_name = profileMap[c.user_id]?.display_name
-        || (adminMap[c.user_id] ? "گروه معماره" : "کاربر")
-    } else {
-      full_name = c.guest_name?.trim() || "کاربر مهمان"
-    }
+  const comments = ((commentRows.data as Record<string, unknown>[] | null) ?? []).map(
+    (c) => {
+      let full_name: string;
+      if (c.user_id) {
+        full_name =
+          profileMap[c.user_id as string]?.display_name ||
+          (adminMap[c.user_id as string] ? "گروه معماره" : "کاربر");
+      } else {
+        full_name = (c.guest_name as string)?.trim() || "کاربر مهمان";
+      }
 
-    return {
-      id: c.id,
-      content: c.content,
-      created_at: c.created_at,
-      parent_id: c.parent_id,
-      user: {
-        full_name,
-      },
-      like_count: 0,
-      is_pinned: false,
-      replies: [],
-    }
-  });
+      return {
+        id: c.id as string,
+        content: c.content as string,
+        created_at: c.created_at as string,
+        parent_id: (c.parent_id as string | null) ?? undefined,
+        user: {
+          full_name,
+        },
+        like_count: 0,
+        is_pinned: false,
+        replies: [],
+      };
+    },
+  );
 
   const jsonLd = [
     buildArticleJsonLd(article, siteUrl),
@@ -183,12 +241,14 @@ export default async function ArticlePage({
             content={article.content}
             articleId={article.id}
             customCss={article.custom_css}
+            // With a hero image present, every body image is below the LCP.
+            lazyImages={Boolean(article.featured_image)}
           />
         </main>
 
         <section className="max-w-4xl mx-auto px-6 py-10">
           <RelatedArticles
-            currentArticleId={article.id}
+            articles={relatedArticles}
           />
         </section>
 

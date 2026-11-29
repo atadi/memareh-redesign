@@ -1,31 +1,54 @@
 import { createClient } from './supabase/client'
+import {
+  processImageForUpload,
+  FEATURED_IMAGE_MAX_DIMENSION,
+  CONTENT_IMAGE_MAX_DIMENSION,
+} from './image-processing'
 
 const supabase = createClient()
+
+// Uploaded image objects get unique, timestamped names and are never
+// overwritten (`upsert: false`), so their URLs are immutable — they can be
+// cached by browsers for a year. (Videos keep the conservative default.)
+const IMMUTABLE_IMAGE_CACHE_CONTROL = '31536000'
+const VIDEO_CACHE_CONTROL = '3600'
 
 async function uploadImage(
   file: File,
   pathPrefix: string,
-  maxSizeMB: number = 5,
-  acceptVideo: boolean = false
+  options: {
+    maxSizeMB: number
+    acceptVideo: boolean
+    maxDimension?: number
+    cacheControl: string
+  }
 ): Promise<{ url: string | null; error: string | null }> {
   try {
-    if (!acceptVideo && !file.type.startsWith('image/')) {
+    if (!options.acceptVideo && !file.type.startsWith('image/')) {
       return { url: null, error: 'فایل باید از نوع تصویر باشد' }
     }
 
-    const maxBytes = maxSizeMB * 1024 * 1024
+    const maxBytes = options.maxSizeMB * 1024 * 1024
     if (file.size > maxBytes) {
-      return { url: null, error: `حجم فایل نباید بیشتر از ${maxSizeMB} مگابایت باشد` }
+      return { url: null, error: `حجم فایل نباید بیشتر از ${options.maxSizeMB} مگابایت باشد` }
     }
 
-    const fileExt = file.name.split('.').pop()
+    let uploadFile = file
+    if (options.maxDimension) {
+      const processed = await processImageForUpload(file, {
+        maxDimension: options.maxDimension,
+      })
+      uploadFile = processed.file
+    }
+
+    const fileExt = uploadFile.name.split('.').pop()
     const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`
     const filePath = `${pathPrefix}/${fileName}`
 
     const { error: uploadError } = await supabase.storage
       .from('article-images')
-      .upload(filePath, file, {
-        cacheControl: '3600',
+      .upload(filePath, uploadFile, {
+        cacheControl: options.cacheControl,
         upsert: false,
       })
 
@@ -44,15 +67,29 @@ async function uploadImage(
 }
 
 export async function uploadFeaturedImage(file: File): Promise<{ url: string | null; error: string | null }> {
-  return uploadImage(file, 'featured')
+  return uploadImage(file, 'featured', {
+    maxSizeMB: 5,
+    acceptVideo: false,
+    maxDimension: FEATURED_IMAGE_MAX_DIMENSION,
+    cacheControl: IMMUTABLE_IMAGE_CACHE_CONTROL,
+  })
 }
 
 export async function uploadContentImage(file: File): Promise<{ url: string | null; error: string | null }> {
-  return uploadImage(file, 'content', 10)
+  return uploadImage(file, 'content', {
+    maxSizeMB: 10,
+    acceptVideo: false,
+    maxDimension: CONTENT_IMAGE_MAX_DIMENSION,
+    cacheControl: IMMUTABLE_IMAGE_CACHE_CONTROL,
+  })
 }
 
 export async function uploadVideoFile(file: File): Promise<{ url: string | null; error: string | null }> {
-  return uploadImage(file, 'videos', 50, true)
+  return uploadImage(file, 'videos', {
+    maxSizeMB: 50,
+    acceptVideo: true,
+    cacheControl: VIDEO_CACHE_CONTROL,
+  })
 }
 
 export async function deleteStorageFile(url: string): Promise<boolean> {
