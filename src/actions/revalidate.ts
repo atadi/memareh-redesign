@@ -106,3 +106,26 @@ export async function revalidateAllArticles(): Promise<InvalidationResult> {
     }
   }
 }
+
+/**
+ * Invalidate the public surfaces affected by a category mutation
+ * (create / rename / reorder / delete). Category rows feed the listing's
+ * filter UI, card badges and the homepage, and the listing cache keys off
+ * category ids — purge both caches so admins see their change immediately.
+ */
+export async function revalidateArticleCategories(): Promise<InvalidationResult> {
+  try {
+    await assertIsAdmin()
+    revalidatePath('/articles')
+    revalidatePath('/')
+    revalidateTag('article-categories', 'max')
+    revalidateTag('articles-list', 'max')
+    return { ok: true, invalidated: ['/articles', '/'] }
+  } catch (e) {
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : 'invalidation failed',
+      invalidated: [],
+    }
+  }
+}

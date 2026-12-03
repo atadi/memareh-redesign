@@ -23,6 +23,14 @@ export interface ArticleRelatedArticle {
   created_at: string
 }
 
+export interface ArticleCategoryRow {
+  id: string
+  title: string
+  display_order: number
+  created_at: string
+  updated_at: string
+}
+
 export interface ArticleRow {
   id: string
   title: string
@@ -158,6 +166,23 @@ export interface Database {
           related_article_id?: string
           position?: number
           created_at?: string
+        }
+      }
+      article_categories: {
+        Row: ArticleCategoryRow
+        Insert: {
+          id: string
+          title: string
+          display_order?: number
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          title?: string
+          display_order?: number
+          created_at?: string
+          updated_at?: string
         }
       }
       services: {

@@ -21,23 +21,16 @@ import {
 import toast from "react-hot-toast";
 import { invalidateArticlePaths } from "@/actions/revalidate";
 
-const CATEGORY_LABELS: Record<string, string> = {
-  safety_tips: "نکات ایمنی",
-  diy_guide: "آموزش تعمیرات",
-  energy_saving: "صرفه‌جویی انرژی",
-  new_tech: "تکنولوژی جدید",
-  maintenance: "نگهداری",
-  troubleshooting: "عیب‌یابی",
-  regulations: "قوانین و مقررات",
-  case_studies: "مطالعات موردی",
-};
-
 const STATUS_LABELS: Record<string, { label: string; class: string }> = {
   draft: { label: "پیش‌نویس", class: "bg-gray-100 text-gray-700" },
   published: { label: "منتشر شده", class: "bg-green-100 text-green-700" },
   scheduled: { label: "زمان‌بندی شده", class: "bg-yellow-100 text-yellow-700" },
   archived: { label: "بایگانی شده", class: "bg-red-100 text-red-700" },
 };
+
+// Database-driven categories (memareh.article_categories): the label map is
+// built from the table on mount, so renamed categories show their new titles
+// here immediately. Legacy identifiers keep falling back to the raw value.
 
 const ITEMS_PER_PAGE = 10;
 
@@ -51,6 +44,11 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  // Database-driven category labels (memareh.article_categories), refreshed
+  // with the article list so renames are reflected immediately.
+  const [categoryLabelMap, setCategoryLabelMap] = useState<
+    Record<string, string>
+  >({});
   const [currentPage, setCurrentPage] = useState(1);
   const [profiles, setProfiles] = useState<Record<string, string>>({});
   const [stats, setStats] = useState({
@@ -65,7 +63,20 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
     loadArticles();
     loadStats();
     loadProfiles();
+    loadCategoryLabels();
   }, []);
+
+  const loadCategoryLabels = async () => {
+    const { data, error } = await supabase
+      .from("article_categories")
+      .select("id, title")
+      .order("display_order", { ascending: true })
+      .order("id", { ascending: true });
+    if (error || !data) return;
+    setCategoryLabelMap(
+      Object.fromEntries(data.map((c) => [c.id, c.title])),
+    );
+  };
 
   const loadProfiles = async () => {
     const { data } = await supabase.from("profiles").select("id, display_name");
@@ -310,7 +321,7 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
               className="px-4 py-2 border rounded-lg"
             >
               <option value="all">همه دسته‌بندی‌ها</option>
-              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+              {Object.entries(categoryLabelMap).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
@@ -366,8 +377,7 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
                       </td>
                       <td className="text-center py-2.5 px-2">
                         <span className="px-2 py-0.5 bg-gray-100 rounded text-xs">
-                          {CATEGORY_LABELS[article.category] ||
-                            article.category}
+                          {categoryLabelMap[article.category] || article.category}
                         </span>
                       </td>
                       <td className="text-center py-2.5 px-2 text-xs">

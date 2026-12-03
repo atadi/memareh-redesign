@@ -16,10 +16,12 @@ import {
   AlertCircle,
   Menu,
   LogOut,
+  FolderTree,
 } from "lucide-react";
 import { ArticleModeration } from "@/components/admin/ArticleModeration";
 import { UserModeration } from "@/components/admin/UserModeration";
 import { CommentModeration } from "@/components/admin/CommentModeration";
+import { CategoryManagement } from "@/components/admin/CategoryManagement";
 
 export default function AdminDashboard() {
   const [activeSection, setActiveSection] = useState("overview");
@@ -101,6 +103,12 @@ export default function AdminDashboard() {
       id: "articles",
       label: "مدیریت مقالات",
       icon: Newspaper,
+      isLink: false,
+    },
+    {
+      id: "categories",
+      label: "دسته‌بندی مقالات",
+      icon: FolderTree,
       isLink: false,
     },
     {
@@ -353,6 +361,7 @@ export default function AdminDashboard() {
         {activeSection === "articles" && (
           <ArticleModeration onBack={() => setActiveSection("overview")} />
         )}
+        {activeSection === "categories" && <CategoryManagement />}
         {activeSection === "users" && <UserModeration />}
         {activeSection === "comments" && <CommentModeration onStatusChange={loadData} />}
       </main>

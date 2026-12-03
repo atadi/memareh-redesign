@@ -56,16 +56,12 @@ import {
   type EditorialRelatedArticle,
 } from '@/lib/editorial-related-articles'
 
-const CATEGORIES = [
-  { value: 'safety_tips', label: 'نکات ایمنی' },
-  { value: 'diy_guide', label: 'آموزش تعمیرات' },
-  { value: 'energy_saving', label: 'صرفه‌جویی انرژی' },
-  { value: 'new_tech', label: 'تکنولوژی جدید' },
-  { value: 'maintenance', label: 'نگهداری' },
-  { value: 'troubleshooting', label: 'عیب‌یابی' },
-  { value: 'regulations', label: 'قوانین و مقررات' },
-  { value: 'case_studies', label: 'مطالعات موردی' },
-]
+// Category options are database-driven (memareh.article_categories, ordered
+// by display_order). They are fetched once per editor session with the
+// browser client — RLS lets any authenticated user read them, only admins
+// mutate them. The virtual "همه مقالات" filter never exists in the table, so
+// it can never appear as a selectable article category.
+type CategoryOption = { id: string; title: string }
 
 const slugify = (text: string) => {
   const persianToEnglish: Record<string, string> = {
@@ -104,7 +100,9 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
       title: '',
       slug: '',
       excerpt: '',
-      category: 'safety_tips',
+      // No silent default category: the admin must actively choose one
+      // (required validation enforces it before save).
+      category: '',
       allow_comments: true,
       status: 'draft',
       meta_title: '',
@@ -138,6 +136,8 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
   // Author & tags
   const [authors, setAuthors] = useState<{ id: string; display_name: string }[]>([])
   const [selectedAuthorId, setSelectedAuthorId] = useState('')
+  // Database-driven category options (memareh.article_categories).
+  const [categoryOptions, setCategoryOptions] = useState<CategoryOption[]>([])
   const [tags, setTags] = useState<ArticleTag[]>([])
   const [selectedTags, setSelectedTags] = useState<ArticleTag[]>([])
   const [tagSearch, setTagSearch] = useState('')
@@ -174,6 +174,7 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
   useEffect(() => {
     loadAuthors()
     loadTags()
+    loadCategories()
     if (article?.id) {
       loadArticleTags(article.id)
       loadRelatedArticles(article.id)
@@ -317,6 +318,22 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
     if (data) setTags(data)
   }
 
+  // Database-driven categories, ordered by display_order. `all` is only a
+  // virtual listing filter and never exists as a row, so it can't leak in.
+  const loadCategories = async () => {
+    const { data, error } = await supabase
+      .from('article_categories')
+      .select('id, title')
+      .order('display_order', { ascending: true })
+      .order('id', { ascending: true })
+    if (error) {
+      toast.error('بارگذاری دسته‌بندی‌ها ناموفق بود')
+      console.error('[article-editor] failed to load categories:', error)
+      return
+    }
+    setCategoryOptions((data ?? []) as CategoryOption[])
+  }
+
   const loadGalleryImages = async () => {
     setLoadingGallery(true)
     const { data } = await supabase.storage
@@ -385,7 +402,8 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
     setValue('title', article.title || '')
     setValue('slug', article.slug || '')
     setValue('excerpt', article.excerpt || '')
-    setValue('category', article.category || 'safety_tips')
+    // Preserve the article's existing category; never auto-reassign it.
+    setValue('category', article.category || '')
     setValue('allow_comments', article.allow_comments ?? true)
     setValue('status', article.status || 'draft')
     setValue('meta_title', article.meta_title || '')
@@ -1089,8 +1107,9 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
               <div>
                 <label className={labelClasses}>دسته‌بندی *</label>
                 <select {...register('category', { required: true })} className={inputClasses}>
-                  {CATEGORIES.map(c => (
-                    <option key={c.value} value={c.value}>{c.label}</option>
+                  <option value="">انتخاب دسته‌بندی…</option>
+                  {categoryOptions.map(c => (
+                    <option key={c.id} value={c.id}>{c.title}</option>
                   ))}
                 </select>
               </div>
