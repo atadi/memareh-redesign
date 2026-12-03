@@ -96,10 +96,10 @@ describe('search SEO and implementation guards', () => {
     expect(page).not.toMatch(/\.select\(\s*['"`]\*['"`]/)
   })
 
-  it('the sidebar submits q via the form and preserves category/sort', () => {
-    const sidebar = read('src/components/articles/ArticlesSidebar.tsx')
-    expect(sidebar).toContain('name="q"')
-    expect(sidebar).toContain('type="submit"')
-    expect(sidebar).toContain('clearSearch')
+  it('the filter bar submits q via the form and preserves category/sort', () => {
+    const filterBar = read('src/components/articles/ArticleFilterBar.tsx')
+    expect(filterBar).toContain('name="q"')
+    expect(filterBar).toContain('type="submit"')
+    expect(filterBar).toContain('clearSearch')
   })
 })

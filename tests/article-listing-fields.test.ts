@@ -6,9 +6,10 @@ const read = (rel: string) => readFileSync(path.resolve(process.cwd(), rel), 'ut
 
 describe('articles listing ships card data only', () => {
   const listing = read('src/app/articles/page.tsx')
+  const cardModule = read('src/lib/article-card.ts')
 
   it('does not fetch article bodies or custom CSS for the listing', () => {
-    const fields = listing.match(/const CARD_FIELDS =\s*'([^']+)'/)?.[1]
+    const fields = cardModule.match(/const CARD_FIELDS =\s*'([^']+)'/)?.[1]
     expect(fields, 'CARD_FIELDS must be declared').toBeTruthy()
     for (const forbidden of ['content', 'custom_css', 'meta_title', 'og_image']) {
       expect(fields!.split(', ').map(f => f.trim())).not.toContain(forbidden)
