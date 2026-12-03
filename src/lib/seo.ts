@@ -295,19 +295,37 @@ export function buildPrivateMetadata(title: string): Metadata {
 
 export function buildArticlesIndexMetadata(
   siteUrl: string,
-  filters?: { category?: string; sort?: string; q?: string },
+  filters?: {
+    category?: string
+    sort?: string
+    q?: string
+    page?: number
+    pageSize?: number
+    /** ?page= beyond the last page — never indexable. */
+    outOfRange?: boolean
+  },
 ): Metadata {
   const hasQuery = typeof filters?.q === 'string' && filters.q.trim().length > 0
+  const page = filters?.page ?? 1
+  const pageSize = filters?.pageSize ?? 10
   const filtered = Boolean(
     (filters?.category && filters.category !== 'all') ||
       (filters?.sort && filters.sort !== 'newest') ||
-      hasQuery,
+      hasQuery ||
+      pageSize !== 10 ||
+      filters?.outOfRange,
   )
   const title = 'مقالات برقکاری'
   const description =
     'آموزش‌ها و نکات ایمنی برقکاری ساختمان، عیب‌یابی و نگهداری تاسیسات برقی از معماره.'
-  // Canonical stays the plain listing index even for search-result URLs.
-  const url = `${siteUrl}/articles`
+  // Canonical architecture:
+  // - Page one of the plain listing stays /articles.
+  // - Unfiltered pagination pages are self-canonical (/articles?page=2) and
+  //   stay indexable (out-of-range pages are noindex via `filtered`).
+  // - Search, category, alternative sorting and non-default page sizes
+  //   remain noindex,follow with the plain listing as canonical.
+  const paginated = !filtered && page > 1
+  const url = paginated ? `${siteUrl}/articles?page=${page}` : `${siteUrl}/articles`
   return {
     title,
     description,

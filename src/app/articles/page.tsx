@@ -2,41 +2,44 @@ import type { Metadata } from 'next'
 import { unstable_cache } from 'next/cache'
 import { createPublicClient } from '@/lib/supabase/server-public'
 import { ArticleCard } from '@/components/articles/ArticleCard'
-import { ArticlesSidebar } from '@/components/articles/ArticlesSidebar'
+import { FeaturedArticleCard } from '@/components/articles/FeaturedArticleCard'
+import { ArticleFilterBar } from '@/components/articles/ArticleFilterBar'
+import { PaginationNav } from '@/components/articles/PaginationNav'
 import { BookOpen } from 'lucide-react'
 import { getSiteUrl } from '@/lib/config'
 import { buildArticlesIndexMetadata } from '@/lib/seo'
+import { CARD_FIELDS, type ArticleCardRow } from '@/lib/article-card'
+import {
+  ALL_CATEGORY_LABEL,
+  ALL_CATEGORY_VALUE,
+  toCategoryTitleMap,
+  resolveCategoryFilter,
+  resolvePageNumber,
+  resolvePageSize,
+  type ArticleCategoryOption,
+} from '@/lib/article-categories'
+import { getCachedArticleCategories } from '@/lib/article-categories.server'
 import {
   normalizeSearchQuery,
   articleMatchesQuery,
 } from '@/lib/article-search'
+import {
+  computeListingPage,
+  resolveListingSort,
+  buildArticlesListHref,
+} from '@/lib/article-listing'
 
 export const revalidate = 300
 
 interface PageProps {
-  searchParams: Promise<{ category?: string; sort?: string; q?: string }>
+  searchParams: Promise<{
+    category?: string
+    q?: string
+    sort?: string
+    page?: string
+    pageSize?: string
+  }>
 }
-
-/**
- * Card fields only. The listing must never download article `content` or
- * `custom_css` — a `select('*')` here shipped every article body to the
- * client inside the RSC payload (~5.4 MB of HTML measured in Production).
- */
-export interface ArticleCardRow {
-  id: string
-  title: string
-  slug: string
-  excerpt: string
-  featured_image: string | null
-  category: string
-  view_count: number
-  reading_time: number | null
-  published_at: string
-  author_name: string | null
-}
-
-const CARD_FIELDS =
-  'id, title, slug, excerpt, featured_image, category, view_count, reading_time, published_at, author_name'
 
 /**
  * Cached card fetch, keyed by the active filter combination.
@@ -54,12 +57,15 @@ const getCachedArticleCards = unstable_cache(
       .select(CARD_FIELDS)
       .eq('status', 'published')
 
-    if (category !== 'all') {
+    if (category !== ALL_CATEGORY_VALUE) {
       query = query.eq('category', category)
     }
 
     if (sort === 'popular') {
-      query = query.order('view_count', { ascending: false })
+      // Deterministic tie-breaker: equal view counts order by publish date.
+      query = query
+        .order('view_count', { ascending: false })
+        .order('published_at', { ascending: false })
     } else {
       query = query.order('published_at', { ascending: false })
     }
@@ -68,23 +74,38 @@ const getCachedArticleCards = unstable_cache(
     if (error) throw new Error(error.message)
     return (data ?? []) as unknown as ArticleCardRow[]
   },
-  // keyParts: the filter combination is the only variable input.
+  // keyParts: the filter combination is the only variable input. Search text
+  // and page numbers stay OUT of the cache keys (in-memory filtering).
   ['article-cards'],
   { revalidate: 300, tags: ['articles-list'] },
 )
 
-export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
-  const { category, sort, q } = await searchParams
-  return buildArticlesIndexMetadata(getSiteUrl(), { category, sort, q })
+interface ListingModel {
+  categories: ArticleCategoryOption[]
+  categoryTitles: Record<string, string>
+  activeCategory: string
+  activeSort: string
+  searchQuery: string
+  listing: ReturnType<typeof computeListingPage>
+  error: { message: string } | null
 }
 
-export default async function ArticlesPage({ searchParams }: PageProps) {
-  const { category, sort, q: rawQuery } = await searchParams
-  const activeCategory = category && category !== 'all' ? category : 'all'
-  const activeSort = sort === 'popular' ? 'popular' : 'newest'
+/**
+ * Shared model for the listing page and its metadata (both need the total
+ * result count; the card dataset is cached so the second call is free).
+ */
+async function getListingModel(
+  searchParams: Awaited<PageProps['searchParams']>,
+): Promise<ListingModel> {
+  const categories = await getCachedArticleCategories()
+  const categoryTitles = toCategoryTitleMap(categories)
+  const activeCategory = resolveCategoryFilter(searchParams.category, categories)
+  const activeSort = resolveListingSort(searchParams.sort)
   // Normalized in memory (trim, fold Arabic/Persian variants, cap length);
   // empty means "no search" and behaves exactly like the plain listing.
-  const searchQuery = normalizeSearchQuery(rawQuery)
+  const searchQuery = normalizeSearchQuery(searchParams.q)
+  const page = resolvePageNumber(searchParams.page)
+  const pageSize = resolvePageSize(searchParams.pageSize)
 
   let allCards: ArticleCardRow[] = []
   let error: { message: string } | null = null
@@ -96,9 +117,55 @@ export default async function ArticlesPage({ searchParams }: PageProps) {
 
   // In-memory filter over the SAME cached lightweight card dataset —
   // no per-term database query and no unbounded cache keys.
-  const articles = searchQuery
+  const filtered = searchQuery
     ? allCards.filter((article) => articleMatchesQuery(article, searchQuery))
     : allCards
+
+  const listing = computeListingPage({ filtered, page, pageSize, sort: activeSort })
+
+  return {
+    categories,
+    categoryTitles,
+    activeCategory,
+    activeSort,
+    searchQuery,
+    listing,
+    error,
+  }
+}
+
+export async function generateMetadata({ searchParams }: PageProps): Promise<Metadata> {
+  const params = await searchParams
+  const model = await getListingModel(params)
+  return buildArticlesIndexMetadata(getSiteUrl(), {
+    category: params.category,
+    sort: params.sort,
+    q: params.q,
+    page: model.listing.page,
+    pageSize: model.listing.pageSize,
+    outOfRange: model.listing.outOfRange,
+  })
+}
+
+export default async function ArticlesPage({ searchParams }: PageProps) {
+  const params = await searchParams
+  const {
+    categories,
+    categoryTitles,
+    activeCategory,
+    activeSort,
+    searchQuery,
+    listing,
+    error,
+  } = await getListingModel(params)
+
+  const { pageArticles, featured, total, totalPages, page, pageSize, firstItem, lastItem, outOfRange } =
+    listing
+
+  const activeCategoryTitle =
+    activeCategory === ALL_CATEGORY_VALUE
+      ? ALL_CATEGORY_LABEL
+      : (categoryTitles[activeCategory] ?? activeCategory)
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -109,54 +176,113 @@ export default async function ArticlesPage({ searchParams }: PageProps) {
           </div>
         )}
 
-        <div className="flex flex-col lg:flex-row gap-8">
-          <ArticlesSidebar />
+        {/* Heading + responsive filter area */}
+        <header className="mb-8">
+          <h1 className="text-3xl font-bold text-gray-900 mb-1">
+            {searchQuery ? 'نتایج جستجو' : 'مقالات برقکاری'}
+          </h1>
+          <p className="text-gray-600">
+            {searchQuery
+              ? total > 0
+                ? `${toPersianDigits(total)} مقاله برای جستجوی «${searchQuery}» در ${activeCategoryTitle} پیدا شد`
+                : `مقاله‌ای مطابق جستجوی شما در ${activeCategoryTitle} پیدا نشد.`
+              : `${toPersianDigits(total)} مقاله در ${activeCategoryTitle}`}
+          </p>
+        </header>
 
-          <main className="lg:w-3/4">
-            {searchQuery ? (
-              <div className="mb-6">
-                <h1 className="text-3xl font-bold text-gray-900 mb-2">نتایج جستجو</h1>
-                <p className="text-gray-600">
-                  {articles.length > 0
-                    ? `${articles.length} مقاله برای جستجوی «${searchQuery}» پیدا شد`
-                    : 'مقاله‌ای مطابق جستجوی شما پیدا نشد.'}
-                </p>
-                {articles.length === 0 && (
-                  <a
-                    href={clearSearchHref(activeCategory, activeSort)}
-                    className="inline-block mt-3 text-blue-600 hover:underline"
-                  >
-                    حذف عبارت جستجو و مشاهده همه مقالات
-                  </a>
-                )}
-              </div>
-            ) : (
-              <h1 className="text-3xl font-bold text-gray-900 mb-6">مقالات برقکاری</h1>
+        <ArticleFilterBar
+          categories={categories}
+          activeCategory={activeCategory}
+          activeSort={activeSort}
+          searchQuery={searchQuery}
+          pageSize={pageSize}
+        />
+
+        {/* Empty states: no matches at all, or an out-of-range ?page= */}
+        {total === 0 ? (
+          <div className="text-center py-12 bg-white rounded-xl">
+            <BookOpen className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+            <p className="text-gray-500">
+              {searchQuery ? 'مقاله‌ای مطابق جستجوی شما پیدا نشد.' : 'مقاله‌ای یافت نشد'}
+            </p>
+            {searchQuery && (
+              <a
+                href={buildArticlesListHref({ category: activeCategory, sort: activeSort })}
+                className="inline-block mt-3 text-blue-600 hover:underline"
+              >
+                حذف عبارت جستجو و مشاهده همه مقالات
+              </a>
             )}
-            {articles && articles.length > 0 ? (
-              <div className="grid md:grid-cols-2 gap-6">
-                {articles.map((article) => (
-                  <ArticleCard key={article.id} article={article} />
+          </div>
+        ) : outOfRange ? (
+          <div className="text-center py-12 bg-white rounded-xl">
+            <BookOpen className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+            <p className="text-gray-500">صفحه مورد نظر پیدا نشد.</p>
+            <a
+              href={buildArticlesListHref({
+                category: activeCategory,
+                sort: activeSort,
+                q: searchQuery,
+                pageSize,
+              })}
+              className="inline-block mt-3 text-blue-600 hover:underline"
+            >
+              بازگشت به صفحه اول
+            </a>
+          </div>
+        ) : (
+          <>
+            {/* Featured article — page one only, counted toward the page size */}
+            {page === 1 && featured && (
+              <FeaturedArticleCard article={featured} categoryTitle={categoryTitles[featured.category]} priority />
+            )}
+
+            {/* Regular cards — 3 columns desktop / 2 tablet / 1 mobile */}
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {pageArticles
+                .filter((article) => !(page === 1 && featured && article.id === featured.id))
+                .map((article) => (
+                  <ArticleCard
+                    key={article.id}
+                    article={article}
+                    categoryTitle={categoryTitles[article.category]}
+                  />
                 ))}
-              </div>
-            ) : !searchQuery ? (
-              <div className="text-center py-12 bg-white rounded-xl">
-                <BookOpen className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-                <p className="text-gray-500">مقاله‌ای یافت نشد</p>
-              </div>
-            ) : null}
-          </main>
-        </div>
+              {pageArticles.length === 0 && (
+                <div className="md:col-span-2 lg:col-span-3 text-center py-12 bg-white rounded-xl">
+                  <BookOpen className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                  <p className="text-gray-500">مقاله‌ای در این صفحه یافت نشد</p>
+                </div>
+              )}
+            </div>
+
+            {/* Result range + crawlable pagination */}
+            {totalPages > 1 && (
+              <PaginationNav
+                page={page}
+                totalPages={totalPages}
+                firstItem={firstItem}
+                lastItem={lastItem}
+                total={total}
+                buildHref={(targetPage) =>
+                  buildArticlesListHref({
+                    category: activeCategory,
+                    sort: activeSort,
+                    q: searchQuery,
+                    pageSize,
+                    page: targetPage,
+                  })
+                }
+              />
+            )}
+          </>
+        )}
       </div>
     </div>
   )
 }
 
-/** URL that clears the search while keeping category and sorting. */
-function clearSearchHref(category: string, sort: string): string {
-  const sp = new URLSearchParams()
-  if (category !== 'all') sp.set('category', category)
-  if (sort !== 'newest') sp.set('sort', sort)
-  const qs = sp.toString()
-  return qs ? `/articles?${qs}` : '/articles'
+/** Persian digit rendering for counts (۵۸ instead of 58). */
+function toPersianDigits(value: number): string {
+  return value.toLocaleString('fa-IR')
 }

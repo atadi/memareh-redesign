@@ -6,11 +6,22 @@ import { Testimonials } from '@/components/home/Testimonials';
 import { CTASection } from '@/components/home/CTASection';
 import { LatestArticles } from '@/components/home/LatestArticles';
 import { createPublicClient } from '@/lib/supabase/server-public';
+import { getCachedArticleCategories } from '@/lib/article-categories.server';
+import { toCategoryTitleMap } from '@/lib/article-categories';
 
 export const revalidate = 300;
 
 export default async function HomePage() {
   const supabase = createPublicClient();
+
+  let categories: Awaited<ReturnType<typeof getCachedArticleCategories>> = [];
+  try {
+    categories = await getCachedArticleCategories();
+  } catch {
+    // Card badges fall back to the legacy label map when the category
+    // fetch fails; the homepage itself must keep rendering.
+  }
+  const categoryTitles = toCategoryTitleMap(categories);
 
   const { data: rawArticles } = await supabase
     .from('articles')
@@ -48,7 +59,7 @@ export default async function HomePage() {
 
       <section className="py-16 bg-gray-50">
         <div className="container mx-auto px-4">
-          <LatestArticles articles={articles} />
+          <LatestArticles articles={articles} categoryTitles={categoryTitles} />
         </div>
       </section>
 

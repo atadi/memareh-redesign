@@ -16,7 +16,14 @@ interface LatestArticle {
   _count?: { comments: number }
 }
 
-export function LatestArticles({ articles }: { articles: LatestArticle[] }) {
+export function LatestArticles({
+  articles,
+  categoryTitles,
+}: {
+  articles: LatestArticle[]
+  /** Persian titles from memareh.article_categories for card badges. */
+  categoryTitles?: Record<string, string>
+}) {
   if (articles.length === 0) {
     return (
       <div className="bg-white rounded-xl shadow-lg p-6">
@@ -31,7 +38,11 @@ export function LatestArticles({ articles }: { articles: LatestArticle[] }) {
       <h3 className="text-2xl font-bold text-gray-900 mb-6">آخرین مقالات</h3>
       <div className="grid md:grid-cols-3 gap-4">
         {articles.map(article => (
-          <ArticleCard key={article.id} article={article} />
+          <ArticleCard
+            key={article.id}
+            article={article}
+            categoryTitle={categoryTitles?.[article.category]}
+          />
         ))}
       </div>
     </div>

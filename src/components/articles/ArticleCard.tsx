@@ -52,35 +52,43 @@ interface ArticleCardProps {
       comments: number
     }
   }
+  /**
+   * Persian display title from memareh.article_categories (database-driven).
+   * Callers that have the category map pass it here; without it, the card
+   * falls back to the legacy label map, then the raw identifier.
+   */
+  categoryTitle?: string
 }
 
-export function ArticleCard({ article }: ArticleCardProps) {
-  const getCategoryLabel = (category: string) => {
-    const labels: { [key: string]: string } = {
-      safety_tips: 'نکات ایمنی',
-      diy_guide: 'آموزش تعمیرات',
-      energy_saving: 'صرفه‌جویی انرژی',
-      new_tech: 'تکنولوژی جدید',
-      maintenance: 'نگهداری',
-      troubleshooting: 'عیب‌یابی',
-      regulations: 'قوانین و مقررات',
-      case_studies: 'مطالعات موردی'
-    }
-    return labels[category] || category
-  }
+/** Fallback labels for the legacy (pre-dynamic) category identifiers. */
+const LEGACY_CATEGORY_LABELS: { [key: string]: string } = {
+  safety_tips: 'نکات ایمنی',
+  diy_guide: 'آموزش تعمیرات',
+  energy_saving: 'صرفه‌جویی انرژی',
+  new_tech: 'تکنولوژی جدید',
+  maintenance: 'نگهداری',
+  troubleshooting: 'عیب‌یابی',
+  regulations: 'قوانین و مقررات',
+  case_studies: 'مطالعات موردی'
+}
+
+const LEGACY_CATEGORY_COLORS: { [key: string]: string } = {
+  safety_tips: 'bg-red-100 text-red-700',
+  diy_guide: 'bg-blue-100 text-blue-700',
+  energy_saving: 'bg-green-100 text-green-700',
+  new_tech: 'bg-purple-100 text-purple-700',
+  maintenance: 'bg-yellow-100 text-yellow-700',
+  troubleshooting: 'bg-orange-100 text-orange-700',
+  regulations: 'bg-gray-100 text-gray-700',
+  case_studies: 'bg-indigo-100 text-indigo-700'
+}
+
+export function ArticleCard({ article, categoryTitle }: ArticleCardProps) {
+  const categoryLabel =
+    categoryTitle || LEGACY_CATEGORY_LABELS[article.category] || article.category
 
   const getCategoryColor = (category: string) => {
-    const colors: { [key: string]: string } = {
-      safety_tips: 'bg-red-100 text-red-700',
-      diy_guide: 'bg-blue-100 text-blue-700',
-      energy_saving: 'bg-green-100 text-green-700',
-      new_tech: 'bg-purple-100 text-purple-700',
-      maintenance: 'bg-yellow-100 text-yellow-700',
-      troubleshooting: 'bg-orange-100 text-orange-700',
-      regulations: 'bg-gray-100 text-gray-700',
-      case_studies: 'bg-indigo-100 text-indigo-700'
-    }
-    return colors[category] || 'bg-gray-100 text-gray-700'
+    return LEGACY_CATEGORY_COLORS[category] || 'bg-gray-100 text-gray-700'
   }
 
   const formatDate = (dateString: string) => {
@@ -127,7 +135,7 @@ export function ArticleCard({ article }: ArticleCardProps) {
           {/* Category Badge */}
           <div className="absolute top-3 right-3">
             <span className={`px-3 py-1 rounded-full text-xs font-medium ${getCategoryColor(article.category)}`}>
-              {getCategoryLabel(article.category)}
+              {categoryLabel}
             </span>
           </div>
 
