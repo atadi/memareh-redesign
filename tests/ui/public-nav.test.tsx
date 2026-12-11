@@ -62,6 +62,13 @@ describe('public header', () => {
     expect(html).toContain('خانه')
     expect(html).toContain('مقالات')
   })
+
+  it('exposes the Persian contact link in both desktop and mobile navigation', () => {
+    const html = renderToStaticMarkup(createElement(Menu))
+
+    expect(html.match(/href="\/contact-us"/g)).toHaveLength(2)
+    expect(html).toContain('تماس با ما')
+  })
 })
 
 describe('ArticleStickyCTA', () => {

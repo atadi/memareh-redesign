@@ -3,6 +3,7 @@
 import { ArrowLeft, Phone, MessageCircle } from 'lucide-react'
 import Link from 'next/link'
 import toast from 'react-hot-toast'
+import { SITE_TEL_HREF } from '@/lib/site'
 
 export function CTASection() {
   const handlePhoneClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -41,7 +42,7 @@ export function CTASection() {
             
             
             <a
-              href="tel:0989126769048"
+              href={SITE_TEL_HREF}
               onClick={handlePhoneClick}
               className="bg-transparent border-2 border-white px-8 py-3 rounded-lg font-bold hover:bg-white hover:text-blue-600 transition-colors inline-flex items-center justify-center gap-2"
             >

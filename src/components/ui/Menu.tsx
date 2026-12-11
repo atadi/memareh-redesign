@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { BookOpen, Sun, Moon } from 'lucide-react'
+import { BookOpen, Sun, Moon, Phone } from 'lucide-react'
 import Link from 'next/link'
 import { useTheme } from 'next-themes'
 import Button from '@/components/ui/Button'
@@ -58,6 +58,13 @@ export function Menu() {
           <BookOpen className="w-4 h-4" />مقالات
         </Link>
 
+        <Link
+          href="/contact-us"
+          className="text-gray-700 hover:text-blue-600 px-3 py-2 rounded-md transition-colors duration-200"
+        >
+          تماس با ما
+        </Link>
+
         <Button
           variant="ghost"
           size="sm"
@@ -80,6 +87,13 @@ export function Menu() {
           aria-label="مقالات"
         >
           <BookOpen className="w-5 h-5 text-white" />
+        </Link>
+        <Link
+          href="/contact-us"
+          className="p-2 bg-blue-600 rounded-lg shadow-md"
+          aria-label="تماس با ما"
+        >
+          <Phone className="w-5 h-5 text-white" />
         </Link>
         <Button
           variant="ghost"
