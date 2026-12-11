@@ -215,7 +215,7 @@ describe('seo: structured data', () => {
     expect(jsonLd.url).toBe(expected)
     expect(jsonLd.mainEntityOfPage['@id']).toBe(expected)
     expect(breadcrumb.itemListElement[2].item).toBe(expected)
-    expect(sitemap[2].url).toBe(expected)
+    expect(sitemap.map((e) => e.url)).toContain(expected)
   })
 })
 
@@ -295,15 +295,18 @@ describe('seo: site graph + listing + private + sitemap', () => {
     expect(disallow).not.toContain('/profile')
   })
 
-  it('sitemap omits the non-existent /contact-us route and invalid slugs', () => {
+  it('sitemap includes /contact-us exactly once and preserves valid article entries', () => {
     const entries = buildPublicSitemap(SITE, [
       { slug: 'a', updated_at: '2026-01-15T00:00:00Z' },
       { slug: 'brghkar-fori-tehran       ', updated_at: '2026-01-16T00:00:00Z' },
       { slug: '', updated_at: null },
     ])
     const urls = entries.map((e) => e.url)
-    expect(urls).toEqual([SITE, `${SITE}/articles`, `${SITE}/articles/a`])
+    expect(urls).toEqual([SITE, `${SITE}/articles`, `${SITE}/contact-us`, `${SITE}/articles/a`])
+    expect(urls.filter((u) => u === `${SITE}/contact-us`)).toHaveLength(1)
     expect(entries[0].lastModified).toEqual(new Date('2026-01-15T00:00:00Z'))
+    expect(entries[2].lastModified).toBeUndefined()
+    expect(entries[3].lastModified).toEqual(new Date('2026-01-15T00:00:00Z'))
   })
 
   it('permanently redirects legacy /index.html to the canonical homepage', () => {

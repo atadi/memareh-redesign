@@ -407,6 +407,7 @@ export function buildPublicSitemap(
       url: `${siteUrl}/articles`,
       ...(latest ? { lastModified: latest } : {}),
     },
+    { url: `${siteUrl}/contact-us` },
     ...validArticles.map((article) => ({
       url: articlePublicUrl(siteUrl, article.slug),
       lastModified: article.updated_at ? new Date(article.updated_at) : new Date(),
