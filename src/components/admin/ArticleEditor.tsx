@@ -31,6 +31,12 @@ import {
 } from 'lucide-react'
 import { sanitizeHtml } from '@/lib/html-sanitizer'
 import {
+  requestArticleLinkValidation,
+  articleLinkValidationBlocksPublication,
+  type ArticleLinkValidationOutcome,
+} from '@/lib/article-link-validation-client'
+import ArticleLinkValidationNotice from './ArticleLinkValidationNotice'
+import {
   sanitizeArticleCss,
   groupArticleCssIssues,
   formatArticleCssIssueLines,
@@ -121,6 +127,7 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
   const [showHtmlCode, setShowHtmlCode] = useState(false)
   const [editorKey, setEditorKey] = useState(0)
   const [saving, setSaving] = useState(false)
+  const [linkValidation, setLinkValidation] = useState<ArticleLinkValidationOutcome | null>(null)
   const [activeTab, setActiveTab] = useState<'content' | 'seo' | 'advanced'>('content')
 
   // Image states
@@ -424,6 +431,7 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
     setShowHtmlCode(false)
     setSaving(false)
     setIsUploading(false)
+    setLinkValidation(null)
   }
 
   const titleValue = watch('title')
@@ -589,6 +597,34 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
         toast.error(`این CSS شامل دستورات غیرمجاز است — ${cssCheck.issues[0]?.message ?? ''}`)
         return
       }
+    }
+
+    // Publication-time internal-link validation. Draft saves stay available:
+    // the validator returns warnings for drafts and blocking errors for
+    // published/scheduled transitions. Content is sanitized first so the exact
+    // string that will be saved is what gets validated.
+    setLinkValidation(null)
+    const safeContent = sanitizeHtml(content)
+    const linkCheck = await requestArticleLinkValidation(
+      {
+        articleId: article?.id || null,
+        content: safeContent,
+        slug: data.slug,
+        nextStatus: data.status,
+      },
+      { source: 'ArticleEditor' },
+    )
+    setLinkValidation(linkCheck)
+
+    if (articleLinkValidationBlocksPublication(linkCheck, data.status)) {
+      setSaving(false)
+      setIsUploading(false)
+      const firstError = linkCheck.status === 'ok' ? linkCheck.errors[0] : null
+      toast.error(firstError?.message_fa ?? 'انتشار به دلیل لینک‌های داخلی نامعتبر متوقف شد.')
+      return
+    }
+    if (linkCheck.status !== 'ok' && data.status !== 'published') {
+      toast(linkCheck.message_fa)
     }
 
     setSaving(true)
@@ -921,6 +957,8 @@ export function ArticleEditor({ article, onSave, onCancel }: ArticleEditorProps)
           </button>
         </div>
       </div>
+
+      <ArticleLinkValidationNotice outcome={linkValidation} />
 
       {/* Tabs */}
       <div className="flex gap-1 mb-6 border-b">

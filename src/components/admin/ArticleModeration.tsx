@@ -20,6 +20,12 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { invalidateArticlePaths } from "@/actions/revalidate";
+import {
+  requestArticleLinkValidation,
+  articleLinkValidationBlocksPublication,
+  type ArticleLinkValidationOutcome,
+} from "@/lib/article-link-validation-client";
+import ArticleLinkValidationNotice from "./ArticleLinkValidationNotice";
 
 const STATUS_LABELS: Record<string, { label: string; class: string }> = {
   draft: { label: "پیش‌نویس", class: "bg-gray-100 text-gray-700" },
@@ -51,6 +57,12 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
   >({});
   const [currentPage, setCurrentPage] = useState(1);
   const [profiles, setProfiles] = useState<Record<string, string>>({});
+  const [linkValidation, setLinkValidation] =
+    useState<ArticleLinkValidationOutcome | null>(null);
+  const [linkValidationArticle, setLinkValidationArticle] = useState<{
+    title?: string;
+    slug?: string;
+  } | null>(null);
   const [stats, setStats] = useState({
     totalArticles: 0,
     publishedCount: 0,
@@ -86,8 +98,6 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
   };
 
   const loadArticles = async () => {
-    await supabase.rpc("auto_publish_scheduled");
-
     const { data, error } = await supabase
       .from("articles")
       .select("*")
@@ -95,6 +105,50 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
 
     if (error) return;
     if (data) setArticles(data);
+
+    // Scheduled articles become published through the DB RPC below. Validate
+    // every due scheduled article before that actual transition so invalid
+    // internal links cannot slip through the list view.
+    const now = new Date();
+    const dueScheduled = (data ?? []).filter(
+      (article) =>
+        article.status === "scheduled" &&
+        article.scheduled_at &&
+        new Date(article.scheduled_at) <= now,
+    );
+
+    for (const article of dueScheduled) {
+      setLinkValidationArticle({ title: article.title, slug: article.slug });
+      const check = await requestArticleLinkValidation(
+        {
+          articleId: article.id,
+          content: article.content,
+          slug: article.slug,
+          nextStatus: "published",
+        },
+        { source: "ArticleModeration" },
+      );
+      setLinkValidation(check);
+      if (articleLinkValidationBlocksPublication(check, "published")) {
+        toast.error(
+          "انتشار زمان‌بندی‌شده متوقف شد: لینک داخلی نامعتبر پیدا شد.",
+        );
+        return;
+      }
+    }
+
+    await supabase.rpc("auto_publish_scheduled");
+
+    if (dueScheduled.length > 0) {
+      const publishedIds = new Set(dueScheduled.map((a) => a.id));
+      setArticles((prev) =>
+        (prev ?? []).map((article) =>
+          publishedIds.has(article.id)
+            ? { ...article, status: "published" }
+            : article,
+        ),
+      );
+    }
   };
 
   const loadStats = async () => {
@@ -140,6 +194,30 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
 
   const togglePublishStatus = async (article: any) => {
     const newStatus = article.status === "published" ? "draft" : "published";
+    setLinkValidationArticle({ title: article.title, slug: article.slug });
+
+    if (newStatus === "published") {
+      setLinkValidation(null);
+      const check = await requestArticleLinkValidation(
+        {
+          articleId: article.id,
+          content: article.content,
+          slug: article.slug,
+          nextStatus: newStatus,
+        },
+        { source: "ArticleModeration" },
+      );
+      setLinkValidation(check);
+      if (articleLinkValidationBlocksPublication(check, newStatus)) {
+        const firstError = check.status === "ok" ? check.errors[0] : null;
+        toast.error(
+          firstError?.message_fa ??
+            "انتشار متوقف شد: اعتبارسنجی لینک‌های داخلی انجام نشد.",
+        );
+        return;
+      }
+    }
+
     await supabase
       .from("articles")
       .update({
@@ -273,6 +351,11 @@ export function ArticleModeration({ onBack }: { onBack?: () => void }) {
       {/* Content */}
       {activeTab === "list" && (
         <div className="bg-white rounded-xl shadow-lg p-4">
+          <ArticleLinkValidationNotice
+            outcome={linkValidation}
+            articleTitle={linkValidationArticle?.title}
+          />
+
           {/* Filters */}
           <div className="flex flex-wrap gap-4 mb-4">
             <div className="relative flex-1 min-w-50">
