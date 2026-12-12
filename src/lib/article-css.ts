@@ -616,6 +616,86 @@ export function sanitizeArticleCss(
   return { ok: true, css: out.join('\n'), issues }
 }
 
+const NORMALIZED_HEADING_SELECTOR = 'h2.article-normalized-h1'
+
+/**
+ * Rewrite a bare `h1` selector to the render-only normalized H2 marker.
+ * Bracketed attribute selectors and quoted strings are copied verbatim, and a
+ * preceding `-`/letter/digit keeps class names such as `.shn-h1` untouched.
+ */
+function replaceBareH1Selector(selector: string): string | null {
+  let out = ''
+  let changed = false
+  let i = 0
+
+  while (i < selector.length) {
+    const ch = selector[i]
+
+    if (ch === '[') {
+      const end = selector.indexOf(']', i + 1)
+      const stop = end === -1 ? selector.length : end + 1
+      out += selector.slice(i, stop)
+      i = stop
+      continue
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch
+      out += ch
+      i += 1
+      while (i < selector.length) {
+        out += selector[i]
+        if (selector[i] === '\\' && i + 1 < selector.length) {
+          out += selector[i + 1]
+          i += 2
+          continue
+        }
+        const done = selector[i] === quote
+        i += 1
+        if (done) break
+      }
+      continue
+    }
+    if (
+      ch === 'h' &&
+      selector[i + 1] === '1' &&
+      !/[A-Za-z0-9_-]/.test(i === 0 ? '' : selector[i - 1]) &&
+      !/[A-Za-z0-9_-]/.test(selector[i + 2] ?? '')
+    ) {
+      out += NORMALIZED_HEADING_SELECTOR
+      changed = true
+      i += 2
+      continue
+    }
+    out += ch
+    i += 1
+  }
+
+  return changed ? out : null
+}
+
+/**
+ * Duplicate already-sanitized/scoped rules that target bare h1 selectors so
+ * the render-only normalized headings keep their original styling. Input is
+ * the output of `sanitizeArticleCss`, never raw author CSS.
+ */
+export function mirrorH1RulesForNormalizedHeadings(css: string): string {
+  const lines: string[] = []
+  for (const line of css.split('\n')) {
+    lines.push(line)
+    const match = /^(\s*)([^{}\n]+?)(\s*)(\{)(.*)(\})(\s*)$/.exec(line)
+    if (!match) continue
+    const mirrored = replaceBareH1Selector(match[2])
+    if (!mirrored) continue
+    lines.push(`${match[1]}${mirrored}${match[3]}${match[4]}${match[5]}${match[6]}${match[7]}`)
+  }
+  return lines.join('\n')
+}
+
+export interface ScopeArticleCssOptions {
+  /** Mirror scoped h1 rules onto render-normalized headings. Default false. */
+  normalizeHeadings?: boolean
+}
+
 /**
  * Convenience for the render path: returns scoped CSS, or '' when the stored
  * CSS is invalid. Rendering must never fail because of bad local CSS.
@@ -623,7 +703,11 @@ export function sanitizeArticleCss(
 export function scopeArticleCss(
   input: string | null | undefined,
   articleId: string,
+  options?: ScopeArticleCssOptions,
 ): string {
   const result = sanitizeArticleCss(input, articleId)
-  return result.ok ? result.css : ''
+  if (!result.ok || !result.css) return ''
+  return options?.normalizeHeadings
+    ? mirrorH1RulesForNormalizedHeadings(result.css)
+    : result.css
 }

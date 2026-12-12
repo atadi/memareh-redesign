@@ -243,6 +243,7 @@ export default async function ArticlePage({
             customCss={article.custom_css}
             // With a hero image present, every body image is below the LCP.
             lazyImages={Boolean(article.featured_image)}
+            normalizeHeadings
           />
         </main>
 

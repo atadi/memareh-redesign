@@ -120,6 +120,8 @@
 
 .article-content h1 { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.25rem); }
 .article-content h2 { font-size: clamp(1.4rem, 1.1rem + 1.4vw, 1.8rem); }
+/* Render-normalized body headings keep the original H1 visual weight/size. */
+.article-content h2.article-normalized-h1 { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.25rem); }
 .article-content h3 { font-size: clamp(1.2rem, 1rem + 0.9vw, 1.45rem); }
 .article-content h4 { font-size: 1.15rem; }
 

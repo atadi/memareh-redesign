@@ -21,6 +21,12 @@ interface ArticleContentProps {
    * stored article HTML is never modified.
    */
   lazyImages?: boolean
+  /**
+   * Render-only heading normalization for PUBLIC article pages: demotes body
+   * H1 elements to H2 (with a marker class) so the page template's H1 is the
+   * only H1. Default false keeps the admin editor/preview behavior unchanged.
+   */
+  normalizeHeadings?: boolean
 }
 
 /**
@@ -31,10 +37,15 @@ interface ArticleContentProps {
  * per-article <style> block below, so local CSS can intentionally override the
  * global design — but only inside this article's scope.
  */
-export function ArticleContent({ content, articleId, customCss, lazyImages }: ArticleContentProps) {
+export function ArticleContent({ content, articleId, customCss, lazyImages, normalizeHeadings = false }: ArticleContentProps) {
   const scopeId = articleId ?? 'preview'
-  const scopedCss = customCss ? scopeArticleCss(customCss, scopeId) : ''
-  const safeHtml = markContentImagesLazy(sanitizeHtml(content), { lazyAll: Boolean(lazyImages) })
+  const scopedCss = customCss
+    ? scopeArticleCss(customCss, scopeId, { normalizeHeadings })
+    : ''
+  const safeHtml = markContentImagesLazy(
+    sanitizeHtml(content, { normalizeBodyHeadings: normalizeHeadings }),
+    { lazyAll: Boolean(lazyImages) },
+  )
 
   return (
     <div className="article-content" data-article-id={scopeId}>

@@ -95,7 +95,45 @@ const options: sanitizeHtmlLib.IOptions = {
   },
 }
 
-export function sanitizeHtml(dirty: string | null | undefined): string {
+/** Marker added to demoted body headings so render-only CSS can target them. */
+export const NORMALIZED_H1_CLASS = 'article-normalized-h1'
+
+export interface SanitizeHtmlOptions {
+  /**
+   * Render-only: demote body H1 elements to H2 while keeping every attribute
+   * and class (plus the marker class above). Default false so write-time
+   * sanitization and admin editing remain byte-for-byte unchanged.
+   */
+  normalizeBodyHeadings?: boolean
+}
+
+function withHeadingNormalization(
+  base: sanitizeHtmlLib.IOptions,
+  enabled: boolean,
+): sanitizeHtmlLib.IOptions {
+  if (!enabled) return base
+  return {
+    ...base,
+    transformTags: {
+      ...base.transformTags,
+      h1: (tagName: string, attribs: sanitizeHtmlLib.Attributes) => {
+        const classes = (attribs.class ?? '')
+          .split(/\s+/)
+          .filter(Boolean)
+        if (!classes.includes(NORMALIZED_H1_CLASS)) classes.push(NORMALIZED_H1_CLASS)
+        return { tagName: 'h2', attribs: { ...attribs, class: classes.join(' ') } }
+      },
+    },
+  }
+}
+
+export function sanitizeHtml(
+  dirty: string | null | undefined,
+  optionsOverride?: SanitizeHtmlOptions,
+): string {
   if (!dirty) return ''
-  return sanitizeHtmlLib(dirty, options)
+  return sanitizeHtmlLib(
+    dirty,
+    withHeadingNormalization(options, Boolean(optionsOverride?.normalizeBodyHeadings)),
+  )
 }
