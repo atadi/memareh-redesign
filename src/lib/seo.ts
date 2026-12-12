@@ -229,6 +229,14 @@ export function buildSiteStructuredData(siteUrl: string): Record<string, unknown
   }
 }
 
+/** Shared social-sharing image; same values already emitted on the homepage. */
+const DEFAULT_SOCIAL_IMAGE = {
+  url: DEFAULT_OG_IMAGE,
+  width: 1200,
+  height: 630,
+  alt: 'معماره - خدمات برقکاری',
+}
+
 const HOME_TITLE = 'معماره - خدمات برقکاری حرفه‌ای و مطمئن'
 const HOME_DESCRIPTION =
   'دسترسی سریع به تکنسین برقکار در تهران. خدمات اضطراری ۲۴ ساعته، نصب، تعمیر و نگهداری تاسیسات برقی با کیفیت و سرعت.'
@@ -353,6 +361,13 @@ export function buildArticlesIndexMetadata(
       siteName: SITE_NAME,
       locale: 'fa_IR',
       type: 'website',
+      images: [DEFAULT_SOCIAL_IMAGE],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [DEFAULT_OG_IMAGE],
     },
     robots: filtered
       ? { index: false, follow: true }
@@ -375,6 +390,13 @@ export function buildContactMetadata(siteUrl: string): Metadata {
       siteName: SITE_NAME,
       locale: 'fa_IR',
       type: 'website',
+      images: [DEFAULT_SOCIAL_IMAGE],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [DEFAULT_OG_IMAGE],
     },
     robots: { index: true, follow: true },
   }
