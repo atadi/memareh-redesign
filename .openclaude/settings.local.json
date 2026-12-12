@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsc:*)",
+      "Bash(npx eslint:*)",
+      "Bash(pnpm test:*)",
+      "Bash(pnpm test:unit)",
+      "Bash(grep -rn \"revalidatePath\" node_modules/next/server.d.ts node_modules/next/dist/server/lib/*.d.ts)",
+      "Bash(npx vitest:*)"
+    ]
+  }
+}
