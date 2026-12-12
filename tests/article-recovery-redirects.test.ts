@@ -44,6 +44,10 @@ const MAPPINGS: Array<[string, string]> = [
     '/articles/barghkar-piroozi-tehran-khadamat-bargh-ezaam-be-mahal',
     '/articles/rfa-atsali-brgh-v-aazam-fvri-brghkar-pirvzi',
   ],
+  [
+    '/articles/nsb-v-srvis-kvlr-abi-amvzsh-v-khdmat-nghdari-afzaish-khnkknndgi-v-kahsh-msrf-brgh-ba-grvh-mamarh',
+    '/articles/nasb-service-cooler-abi-tehran',
+  ],
 ]
 
 const redirects = buildPublicRedirects()
@@ -57,9 +61,19 @@ describe('article recovery redirects: authorized mappings', () => {
     expect(entry?.permanent).toBe(true)
   })
 
-  it('contains the 10 authorized recovery redirects plus the pre-existing Moshiriyeh redirect', () => {
+  it('permanently maps the verified historical cooler slug to its current article', () => {
+    const source =
+      '/articles/nsb-v-srvis-kvlr-abi-amvzsh-v-khdmat-nghdari-afzaish-khnkknndgi-v-kahsh-msrf-brgh-ba-grvh-mamarh'
+    expect(bySource.get(source)).toEqual({
+      source,
+      destination: '/articles/nasb-service-cooler-abi-tehran',
+      permanent: true,
+    })
+  })
+
+  it('contains the 11 authorized recovery redirects plus the pre-existing Moshiriyeh redirect', () => {
     const articleRedirects = redirects.filter((r) => r.source.startsWith('/articles/'))
-    expect(articleRedirects).toHaveLength(11)
+    expect(articleRedirects).toHaveLength(12)
     const authorizedSources = new Set(MAPPINGS.map(([source]) => source))
     authorizedSources.add(
       '/articles/brghkarbrghkar-mshirih-aazam-fvri-brghkar-rfa-atsali-brgh-khrabi-tlfn-nsbiat-brghkari',

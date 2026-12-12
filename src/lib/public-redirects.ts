@@ -103,5 +103,13 @@ export function buildPublicRedirects(): PublicRedirect[] {
         '/articles/rfa-atsali-brgh-v-aazam-fvri-brghkar-pirvzi',
       permanent: true,
     },
+    // نصب و سرویس کولر آبی — verified former slug of the same article record
+    // (shared UUID ccb2e74d-…, matching SEO metadata in the 2026-08 backup).
+    {
+      source:
+        '/articles/nsb-v-srvis-kvlr-abi-amvzsh-v-khdmat-nghdari-afzaish-khnkknndgi-v-kahsh-msrf-brgh-ba-grvh-mamarh',
+      destination: '/articles/nasb-service-cooler-abi-tehran',
+      permanent: true,
+    },
   ]
 }
