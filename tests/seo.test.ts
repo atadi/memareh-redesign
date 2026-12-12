@@ -6,6 +6,7 @@ import {
   buildBreadcrumbJsonLd,
   buildSiteStructuredData,
   buildRootMetadata,
+  buildHomeMetadata,
   buildPrivateMetadata,
   buildArticlesIndexMetadata,
   buildContactMetadata,
@@ -230,11 +231,17 @@ describe('seo: site graph + listing + private + sitemap', () => {
     expect(org.logo.url).toMatch(/\.png$/)
   })
 
-  it('root metadata has a canonical and matching OG/Twitter titles', () => {
-    const m = buildRootMetadata(SITE)
+  it('homepage metadata has a canonical and matching OG/Twitter titles', () => {
+    const m = buildHomeMetadata(SITE)
     expect(m.alternates?.canonical).toBe(SITE)
+    expect(m.openGraph?.url).toBe(SITE)
     expect(m.title).toBe(m.openGraph?.title)
     expect(m.title).toBe(m.twitter?.title)
+
+    // Site-wide defaults must not leak the homepage identity to 404/private pages.
+    const root = buildRootMetadata(SITE)
+    expect(root.alternates?.canonical).toBeUndefined()
+    expect(root.openGraph?.url).toBeUndefined()
   })
 
   it('root metadata uses only the lightweight PNG favicon and Apple touch icon', () => {

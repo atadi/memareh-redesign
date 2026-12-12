@@ -8,8 +8,13 @@ import { LatestArticles } from '@/components/home/LatestArticles';
 import { createPublicClient } from '@/lib/supabase/server-public';
 import { getCachedArticleCategories } from '@/lib/article-categories.server';
 import { toCategoryTitleMap } from '@/lib/article-categories';
+import type { Metadata } from 'next';
+import { getSiteUrl } from '@/lib/config';
+import { buildHomeMetadata } from '@/lib/seo';
 
 export const revalidate = 300;
+
+export const metadata: Metadata = buildHomeMetadata(getSiteUrl());
 
 export default async function HomePage() {
   const supabase = createPublicClient();

@@ -256,11 +256,9 @@ export function buildRootMetadata(siteUrl: string): Metadata {
       ],
       apple: [{ url: '/assets/logo/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
     },
-    alternates: { canonical: siteUrl },
     openGraph: {
       title: HOME_TITLE,
       description: HOME_DESCRIPTION,
-      url: siteUrl,
       siteName: SITE_NAME,
       images: [
         {
@@ -283,6 +281,24 @@ export function buildRootMetadata(siteUrl: string): Metadata {
       index: true,
       follow: true,
     },
+  }
+}
+
+/**
+ * Homepage-only identity metadata. Site-wide defaults in `buildRootMetadata`
+ * intentionally carry no canonical or OG URL so 404/private pages cannot
+ * inherit the homepage's identity signals.
+ */
+export function buildHomeMetadata(siteUrl: string): Metadata {
+  const base = buildRootMetadata(siteUrl)
+  const og = base.openGraph
+  return {
+    ...base,
+    alternates: { canonical: siteUrl },
+    openGraph:
+      og && typeof og === 'object' && !Array.isArray(og)
+        ? { ...og, url: siteUrl }
+        : og,
   }
 }
 
