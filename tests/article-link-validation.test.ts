@@ -8,6 +8,7 @@ const catalog = {
     'barghkar-mojtama-maskoni-tehran',
     'nasb-service-cooler-abi-tehran',
     'stablizer-chist',
+    'nasb-taviz-priz-va-kilid-bargh-tehran',
   ],
   unpublished: ['draft-one'],
 }
@@ -142,5 +143,128 @@ describe('article link validation', () => {
     expect(r.blocked).toBe(false)
     expect(r.errors).toHaveLength(0)
     expect(r.warnings[0].code).toBe('invalid-article')
+  })
+
+  describe('relative URL resolution', () => {
+    it('resolves document-relative hrefs against the actual article URL', () => {
+      const r = validate(
+        `<a href="barghkar-mojtama-maskoni-tehran">x</a><a href="../articles/nasb-service-cooler-abi-tehran">y</a>`,
+      )
+      console.log('DEBUG_RELATIVE', JSON.stringify(r))
+      expect(r.blocked).toBe(false)
+      expect(r.errors).toHaveLength(0)
+    })
+
+    it('preserves root-relative, absolute, protocol-relative and fragment-only hrefs', () => {
+      const r = validate(
+        [
+          `<a href="/articles/nasb-service-cooler-abi-tehran">x</a>`,
+          `<a href="${SITE}/articles/stablizer-chist">x</a>`,
+          `<a href="//www.memareh.com/articles/stablizer-chist">x</a>`,
+          `<a href="#section">x</a>`,
+        ].join(''),
+      )
+      expect(r.blocked).toBe(false)
+      expect(r.errors).toHaveLength(0)
+      expect(r.checkedLinks).toBe(4)
+    })
+  })
+
+  describe('invalid redirect destinations', () => {
+    const redirect = {
+      source: '/articles/legacy-x',
+      destination: '/articles/missing-x',
+      permanent: true,
+    }
+
+    it('blocks a redirect reference with a missing destination on publication', () => {
+      const r = validate(
+        `<a href="/articles/legacy-x">x</a>`,
+        {
+          redirects: [redirect],
+          catalog: { published: ['stablizer-chist'], unpublished: [] },
+        },
+      )
+      expect(r.blocked).toBe(true)
+      expect(r.errors).toHaveLength(1)
+      expect(r.errors[0].code).toBe('invalid-redirect-destination')
+      expect(r.errors[0].href).toBe('/articles/legacy-x')
+      expect(r.warnings.every((w) => w.code !== 'redirect-link')).toBe(true)
+    })
+
+    it('keeps a redirect reference as a warning when its destination is published', () => {
+      const r = validate(
+        `<a href="/articles/legacy-x">x</a>`,
+        {
+          redirects: [{ ...redirect, destination: '/articles/stablizer-chist' }],
+          catalog: { published: ['stablizer-chist'], unpublished: [] },
+        },
+      )
+      expect(r.blocked).toBe(false)
+      expect(r.errors).toHaveLength(0)
+      expect(r.warnings[0].code).toBe('redirect-link')
+    })
+
+    it('keeps a missing redirect destination as a warning on draft save', () => {
+      const r = validate(
+        `<a href="/articles/legacy-x">x</a>`,
+        {
+          nextStatus: 'draft',
+          redirects: [redirect],
+          catalog: { published: ['stablizer-chist'], unpublished: [] },
+        },
+      )
+      expect(r.blocked).toBe(false)
+      expect(r.errors).toHaveLength(0)
+      expect(r.warnings[0].code).toBe('invalid-redirect-destination')
+    })
+
+    it('keeps an unchanged missing redirect destination as a legacy warning', () => {
+      const html = `<a href="/articles/legacy-x">x</a>`
+      const r = validate(html, {
+        redirects: [redirect],
+        catalog: { published: ['stablizer-chist'], unpublished: [] },
+        originalHtml: html,
+        isExistingPublished: true,
+      })
+      expect(r.blocked).toBe(false)
+      expect(r.errors).toHaveLength(0)
+      expect(r.warnings[0].code).toBe('legacy-invalid-link')
+    })
+
+    it('blocks an increased missing redirect destination occurrence', () => {
+      const html = `<a href="/articles/legacy-x">x</a>`
+      const r = validate(`${html}${html}`, {
+        redirects: [redirect],
+        catalog: { published: ['stablizer-chist'], unpublished: [] },
+        originalHtml: html,
+        isExistingPublished: true,
+      })
+      expect(r.blocked).toBe(true)
+      expect(r.errors[0].code).toBe('increased-invalid-link')
+    })
+  })
+
+  describe('occurrence counting', () => {
+    const html = `<a href="/articles/barghkar-mojtama-maskooni-tehran">x</a>`
+
+    it('does not count URL substrings outside anchors as prior defects', () => {
+      const r = validate(html, {
+        originalHtml:
+          '<p>متن: /articles/barghkar-mojtama-maskooni-tehran و data-x="/articles/barghkar-mojtama-maskooni-tehran"</p>',
+        isExistingPublished: true,
+      })
+      expect(r.blocked).toBe(true)
+      expect(r.errors[0].code).toBe('invalid-article')
+    })
+
+    it('counts anchor hrefs in the original content only once per occurrence', () => {
+      const r = validate(html, {
+        originalHtml: html,
+        isExistingPublished: true,
+      })
+      expect(r.blocked).toBe(false)
+      expect(r.warnings[0].code).toBe('legacy-invalid-link')
+    })
   })
 })

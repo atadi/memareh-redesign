@@ -9,6 +9,13 @@ import sanitizeHtmlLib from 'sanitize-html'
 import type { PublicRedirect } from '@/lib/public-redirects'
 import { isValidArticleSlug } from '@/lib/article-urls'
 
+/** Resolve document-relative hrefs from the page that actually renders them. */
+function articlePageUrl(siteUrl: string, ownSlug?: string | null): string {
+  return ownSlug && isValidArticleSlug(ownSlug)
+    ? `${siteUrl}/articles/${ownSlug}`
+    : siteUrl
+}
+
 export const ARTICLE_LINK_SITE_URL = 'https://www.memareh.com'
 const DEFAULT_SITE_URL = ARTICLE_LINK_SITE_URL
 const SITE_HOSTS = new Set(['memareh.com', 'www.memareh.com'])
@@ -88,7 +95,7 @@ function buildRedirectIndex(redirects: PublicRedirect[]): Map<string, PublicRedi
   return redirectBySource
 }
 
-function classifyHref(href: string, siteUrl: string): ClassifiedHref {
+function classifyHref(href: string, siteUrl: string, ownSlug?: string | null): ClassifiedHref {
   const trimmed = href.trim()
   if (!trimmed) return { kind: 'malformed' }
   if (trimmed.startsWith('#')) return { kind: 'fragment' }
@@ -96,7 +103,8 @@ function classifyHref(href: string, siteUrl: string): ClassifiedHref {
   if (IGNORED_SCHEME_RE.test(trimmed)) return { kind: 'ignored-scheme' }
 
   try {
-    const url = new URL(trimmed, siteUrl)
+    const baseUrl = articlePageUrl(siteUrl, ownSlug)
+    const url = new URL(trimmed, baseUrl)
     if (!/^https?:$/i.test(url.protocol)) return { kind: 'ignored-scheme' }
     if (!SITE_HOSTS.has(url.hostname.toLowerCase())) return { kind: 'external' }
     return { kind: 'same-site', url }
@@ -121,16 +129,12 @@ function extractArticleLinks(html: string): string[] {
   return hrefs
 }
 
-function countHrefOccurrences(html: string, href: string): number {
-  if (!html || !href) return 0
-  const escaped = href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const matches = html.match(new RegExp(`href=["']${escaped}["']`, 'gi'))
-  return matches ? matches.length : 0
-}
-
-function countSubstrings(html: string, needle: string): number {
-  if (!html || !needle) return 0
-  return html.split(needle).length - 1
+function countAnchorHrefOccurrences(html: string): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const href of extractArticleLinks(html || '')) {
+    counts.set(href, (counts.get(href) ?? 0) + 1)
+  }
+  return counts
 }
 
 function levenshtein(a: string, b: string): number {
@@ -196,6 +200,7 @@ export function validateArticleLinks(
   const redirectIndex = buildRedirectIndex(input.redirects ?? [])
   const ownSlug = input.ownSlug ? String(input.ownSlug) : null
   const isPublishing = input.nextStatus === 'published' || input.nextStatus === 'scheduled'
+  const originalCounts = countAnchorHrefOccurrences(input.originalHtml || '')
 
   const hrefs = extractArticleLinks(input.html || '')
   const grouped = new Map<string, number>()
@@ -212,7 +217,7 @@ export function validateArticleLinks(
   }
 
   for (const [href, occurrences] of grouped.entries()) {
-    const classified = classifyHref(href, siteUrl)
+    const classified = classifyHref(href, siteUrl, ownSlug)
 
     if (classified.kind === 'malformed') {
       push({
@@ -250,22 +255,26 @@ export function validateArticleLinks(
         ? publishedSlugs.has(destinationSlug)
         : isKnownPublicPath(destinationPath)
 
-      push({
-        code: 'redirect-link',
-        href,
-        message_fa: `لینک به آدرس تاریخی دارای ریدایرکت دائمی است: ${href}${destinationValid ? '' : ' — اما مقصد ریدایرکت معتبر نیست.'}`,
-        severity: 'warning',
-        suggestedHref: `${siteUrl}${redirectEntry.destination}`,
-        occurrences,
-      })
-      if (!destinationValid) {
+      if (destinationValid) {
         push({
-          code: 'invalid-redirect-destination',
-          href: redirectEntry.destination,
-          message_fa: `مقصد ریدایرکت دائمی معتبر نیست: ${redirectEntry.destination}`,
+          code: 'redirect-link',
+          href,
+          message_fa: `لینک به آدرس تاریخی دارای ریدایرکت دائمی است: ${href}`,
           severity: 'warning',
-          occurrences: 1,
+          suggestedHref: `${siteUrl}${redirectEntry.destination}`,
+          occurrences,
         })
+      } else {
+        // An invalid redirect destination is an invalid internal destination:
+        // apply the normal publication policy to the original href.
+        const issue: ArticleLinkIssue = {
+          code: 'invalid-redirect-destination',
+          href,
+          message_fa: `لینک به آدرس تاریخی نامعتبر است: ${href} — مقصد ریدایرکت دائمی معتبر نیست: ${redirectEntry.destination}`,
+          severity: 'error',
+          occurrences,
+        }
+        push(diffIssueForPublication(issue, input, originalCounts))
       }
       continue
     }
@@ -281,7 +290,7 @@ export function validateArticleLinks(
         severity: 'error',
         occurrences,
       }
-      push(diffIssueForPublication(issue, input))
+      push(diffIssueForPublication(issue, input, originalCounts))
       continue
     }
 
@@ -294,7 +303,7 @@ export function validateArticleLinks(
         severity: 'error',
         occurrences,
       }
-      push(diffIssueForPublication(issue, input))
+      push(diffIssueForPublication(issue, input, originalCounts))
       continue
     }
 
@@ -319,7 +328,7 @@ export function validateArticleLinks(
         severity: 'error',
         occurrences,
       }
-      push(diffIssueForPublication(issue, input))
+      push(diffIssueForPublication(issue, input, originalCounts))
       continue
     }
 
@@ -332,7 +341,7 @@ export function validateArticleLinks(
       suggestedHref: suggestion ? `${siteUrl}/articles/${suggestion}` : undefined,
       occurrences,
     }
-    push(diffIssueForPublication(issue, input))
+    push(diffIssueForPublication(issue, input, originalCounts))
   }
 
   if (!isPublishing) {
@@ -364,13 +373,12 @@ export function validateArticleLinks(
 function diffIssueForPublication(
   issue: ArticleLinkIssue,
   input: ArticleLinkValidationInput,
+  originalCounts: Map<string, number>,
 ): ArticleLinkIssue {
   if (!isPublishingStatus(input.nextStatus)) return { ...issue, severity: 'warning' }
   if (!input.isExistingPublished || !input.originalHtml) return issue
 
-  const oldCount =
-    countHrefOccurrences(input.originalHtml, issue.href) ||
-    countSubstrings(input.originalHtml, issue.href)
+  const oldCount = originalCounts.get(issue.href) ?? 0
   const newCount = issue.occurrences ?? 1
 
   if (newCount > oldCount) {
