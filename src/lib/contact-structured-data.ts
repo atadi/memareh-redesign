@@ -3,7 +3,6 @@
 // entity itself is emitted once by SiteStructuredData on every page.
 
 import { organizationId } from '@/lib/seo'
-import { SITE_AREA_SERVED, SITE_PHONE_E164 } from '@/lib/site'
 
 export function buildContactStructuredData(siteUrl: string): Record<string, unknown> {
   const url = `${siteUrl}/contact-us`
@@ -19,8 +18,6 @@ export function buildContactStructuredData(siteUrl: string): Record<string, unkn
         url,
         name: 'تماس با معماره',
         inLanguage: 'fa-IR',
-        telephone: SITE_PHONE_E164,
-        areaServed: { '@type': 'City', name: SITE_AREA_SERVED },
         mainEntity: { '@id': organizationId(siteUrl) },
         breadcrumb: { '@id': breadcrumbId },
       },

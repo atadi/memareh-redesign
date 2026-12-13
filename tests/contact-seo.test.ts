@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildContactMetadata, organizationId } from '@/lib/seo'
 import { buildContactStructuredData } from '@/lib/contact-structured-data'
-import { SITE_PHONE_E164, SITE_AREA_SERVED } from '@/lib/site'
 
 const SITE = 'https://www.memareh.com'
 
@@ -23,9 +22,13 @@ describe('contact page SEO', () => {
     const page = graph.find((n: any) => n['@type'] === 'ContactPage')
     expect(page['@id']).toBe(`${SITE}/contact-us#contactpage`)
     expect(page.url).toBe(`${SITE}/contact-us`)
-    expect(page.telephone).toBe(SITE_PHONE_E164)
-    expect(page.areaServed).toEqual({ '@type': 'City', name: SITE_AREA_SERVED })
+    expect(page.name).toBe('تماس با معماره')
+    expect(page.inLanguage).toBe('fa-IR')
     expect(page.mainEntity).toEqual({ '@id': organizationId(SITE) })
+    // telephone/areaServed live on the global Organization/Electrician entity
+    // (SiteStructuredData), not on the ContactPage node.
+    expect(page.telephone).toBeUndefined()
+    expect(page.areaServed).toBeUndefined()
 
     const breadcrumb = graph.find((n: any) => n['@type'] === 'BreadcrumbList')
     expect(breadcrumb['@id']).toBe(`${SITE}/contact-us#breadcrumb`)
