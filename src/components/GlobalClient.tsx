@@ -6,6 +6,7 @@ import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
 import Menu from "@/components/ui/Menu";
 import { ArticleStickyCTA } from "@/components/articles/ArticleStickyCTA";
+import { ContactInteractionTracker } from "@/components/ContactInteractionTracker";
 import { EmergencyBanner } from "@/components/home/EmergencyBanner";
 import { usePathname } from "next/navigation";
 
@@ -30,6 +31,7 @@ export default function GlobalClient({ children }: { children: React.ReactNode }
 
   return (
     <>
+      <ContactInteractionTracker />
       <Toaster position="top-center" />
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
         {/* Top bar: EmergencyBanner scrolls away; the header stays sticky. */}
