@@ -2,13 +2,15 @@
 
 import { Toaster } from "react-hot-toast";
 import { ThemeProvider } from "@/components/ThemeProvider";
-import Script from "next/script";
-import { Analytics } from "@vercel/analytics/next";
+import { AnalyticsBoundary } from "@/components/AnalyticsBoundary";
+import { ConsentBanner } from "@/components/ConsentBanner";
+import Link from "next/link";
 import Menu from "@/components/ui/Menu";
 import { ArticleStickyCTA } from "@/components/articles/ArticleStickyCTA";
 import { ContactInteractionTracker } from "@/components/ContactInteractionTracker";
 import { EmergencyBanner } from "@/components/home/EmergencyBanner";
 import { usePathname } from "next/navigation";
+import type { AnalyticsDeployment } from "@/lib/analytics-boundary";
 
 /**
  * Article detail pages (/articles/[slug]) get the compact ArticleStickyCTA
@@ -24,14 +26,21 @@ function isArticleDetail(pathname: string): boolean {
  * GlobalClient wraps the whole app with components that must run on the client side.
  * It isolates them from the server‑rendered layout, reducing the initial server bundle.
  */
-export default function GlobalClient({ children }: { children: React.ReactNode }) {
-  const isProduction = process.env.NODE_ENV === "production";
+export default function GlobalClient({
+  children,
+  analyticsDeployment,
+}: {
+  children: React.ReactNode;
+  analyticsDeployment: AnalyticsDeployment;
+}) {
   const pathname = usePathname() ?? "";
   const showArticleCTA = isArticleDetail(pathname);
 
   return (
     <>
-      <ContactInteractionTracker />
+      <AnalyticsBoundary deployment={analyticsDeployment} />
+      <ContactInteractionTracker analyticsDeployment={analyticsDeployment} />
+      <ConsentBanner />
       <Toaster position="top-center" />
       <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
         {/* Top bar: EmergencyBanner scrolls away; the header stays sticky. */}
@@ -42,25 +51,15 @@ export default function GlobalClient({ children }: { children: React.ReactNode }
           </div>
         </header>
         {children}
+        <footer className="border-t border-gray-200 py-6 text-center dark:border-gray-700">
+          <Link
+            href="/privacy"
+            className="text-sm font-medium text-blue-700 underline underline-offset-4 hover:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-blue-300 dark:hover:text-blue-200"
+          >
+            سیاست حریم خصوصی
+          </Link>
+        </footer>
       </ThemeProvider>
-      {isProduction && (
-        <>
-          <Script
-            src="https://www.googletagmanager.com/gtag/js?id=G-EVR583NXGN"
-            strategy="afterInteractive"
-          />
-          <Script id="google-analytics" strategy="afterInteractive">
-            {`
-              window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
-              gtag('js', new Date());
-              gtag('set', 'allow_google_signals', false);
-              gtag('config', 'G-EVR583NXGN');
-            `}
-          </Script>
-          <Analytics />
-        </>
-      )}
     </>
   );
 }

@@ -157,11 +157,16 @@ function buildEventParams(input: ContactInteraction): Record<string, string> {
 
 /**
  * Dispatch one contact-intent event to the existing GA4 gtag. Silently no-ops
- * when SSR, development, gtag missing, or gtag throws. Never delays or
- * interferes with the customer's contact action.
+ * when SSR, development, gtag missing, gtag throws, or the analytics boundary
+ * explicitly disables collection (no consent, non-public route, non-production).
+ * Never delays or interferes with the customer's contact action.
  */
-export function trackContactInteraction(input: ContactInteraction): void {
+export function trackContactInteraction(
+  input: ContactInteraction,
+  options?: { enabled?: boolean },
+): void {
   try {
+    if (options?.enabled === false) return
     if (typeof window === 'undefined') return
     if (process.env.NODE_ENV === 'development') return
     const gtag = (window as WindowWithGtag).gtag

@@ -195,4 +195,16 @@ describe('trackContactInteraction', () => {
     trackContactInteraction({ channel: 'phone', location: 'home_section', pageType: 'home' })
     expect(gtag.mock.calls[0][2].article_slug).toBeUndefined()
   })
+
+  it('suppresses the event when the analytics boundary disables collection', () => {
+    stubGtag()
+    trackContactInteraction(phoneInput, { enabled: false })
+    expect(gtag).not.toHaveBeenCalled()
+  })
+
+  it('still emits when the boundary explicitly enables collection', () => {
+    stubGtag()
+    trackContactInteraction(phoneInput, { enabled: true })
+    expect(gtag).toHaveBeenCalledTimes(1)
+  })
 })

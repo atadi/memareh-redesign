@@ -10,6 +10,10 @@ import {
   trackContactInteraction,
   type ContactLocation,
 } from '@/lib/analytics'
+import {
+  analyticsBoundaryAllowsContactEvents,
+  type AnalyticsDeployment,
+} from '@/lib/analytics-boundary'
 
 /**
  * The single contact-interaction tracker for the whole app. One document-level
@@ -59,7 +63,11 @@ function classifyContactLocation(anchor: Element, pathname: string): ContactLoca
   return 'other'
 }
 
-export function ContactInteractionTracker() {
+export function ContactInteractionTracker({
+  analyticsDeployment = 'non-production',
+}: {
+  analyticsDeployment?: AnalyticsDeployment
+}) {
   useEffect(() => {
     // Lightweight same-event duplicate protection (Strict Mode / remount safe:
     // each effect instance owns its own WeakSet, and cleanup removes the listener).
@@ -83,12 +91,21 @@ export function ContactInteractionTracker() {
           .split(/[?#]/, 1)[0] ?? '/'
         if (!isPublicContactPath(pathname)) return
 
-        trackContactInteraction({
-          channel,
-          location: classifyContactLocation(anchor, pathname),
-          pageType: classifyPageType(pathname),
-          articleSlug: extractArticleSlug(pathname),
-        })
+        trackContactInteraction(
+          {
+            channel,
+            location: classifyContactLocation(anchor, pathname),
+            pageType: classifyPageType(pathname),
+            articleSlug: extractArticleSlug(pathname),
+          },
+          {
+            // Consent + environment + eligible-route boundary; never affects
+            // the contact action itself.
+            enabled:
+              analyticsDeployment === 'production' &&
+              analyticsBoundaryAllowsContactEvents(window),
+          },
+        )
       } catch {
         // Analytics must never break a customer contact interaction.
       }
@@ -96,7 +113,7 @@ export function ContactInteractionTracker() {
 
     document.addEventListener('click', onClick, true)
     return () => document.removeEventListener('click', onClick, true)
-  }, [])
+  }, [analyticsDeployment])
 
   return null
 }

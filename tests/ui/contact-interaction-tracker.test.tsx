@@ -3,6 +3,8 @@ import { StrictMode, act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ContactInteractionTracker } from '@/components/ContactInteractionTracker'
+import { ANALYTICS_ENABLED_FLAG, GA4_DISABLE_PROPERTY } from '@/lib/analytics-boundary'
+import { clearConsentPreference, writeConsentPreference } from '@/lib/consent'
 
 const gtag = vi.fn()
 let container: HTMLDivElement
@@ -13,6 +15,10 @@ beforeEach(() => {
   ;(window as any).gtag = gtag
   gtag.mockReset()
   window.history.pushState({}, '', '/')
+  // Approved production boundary: explicit consent stored, no disabling flag.
+  writeConsentPreference('granted')
+  ;(window as any)[ANALYTICS_ENABLED_FLAG] = true
+  ;(window as any)[GA4_DISABLE_PROPERTY] = false
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -22,9 +28,12 @@ afterEach(() => {
   act(() => root.unmount())
   document.body.innerHTML = ''
   delete (window as any).gtag
+  clearConsentPreference()
+  delete (window as any)[ANALYTICS_ENABLED_FLAG]
+  delete (window as any)[GA4_DISABLE_PROPERTY]
 })
 
-function mount(ui: ReactElement = <ContactInteractionTracker />) {
+function mount(ui: ReactElement = <ContactInteractionTracker analyticsDeployment="production" />) {
   act(() => root.render(ui))
 }
 
@@ -184,7 +193,7 @@ describe('ContactInteractionTracker', () => {
   })
 
   it('mounts a single listener under React Strict Mode', () => {
-    mount(<StrictMode><ContactInteractionTracker /></StrictMode>)
+    mount(<StrictMode><ContactInteractionTracker analyticsDeployment="production" /></StrictMode>)
     const link = insert('<a href="tel:09126769048">تماس</a>')
     click(link)
     expect(gtag).toHaveBeenCalledTimes(1)
@@ -233,5 +242,63 @@ describe('ContactInteractionTracker', () => {
     click(link)
     expect(gtag.mock.calls.every((c) => c[0] === 'event')).toBe(true)
     expect(gtag.mock.calls.map((c) => c[1])).toEqual(['phone_click'])
+  })
+
+  it('emits no contact event without consent but keeps the contact action usable', () => {
+    clearConsentPreference()
+    ;(window as any)[ANALYTICS_ENABLED_FLAG] = false
+    ;(window as any)[GA4_DISABLE_PROPERTY] = true
+    mount()
+    const link = insert('<a href="tel:09126769048">تماس</a>')
+    const event = click(link)
+    expect(gtag).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('stops contact events immediately after consent withdrawal', () => {
+    mount()
+    const link = insert('<a href="tel:09126769048">تماس</a>')
+    click(link)
+    expect(gtag).toHaveBeenCalledTimes(1)
+    clearConsentPreference()
+    ;(window as any)[ANALYTICS_ENABLED_FLAG] = false
+    ;(window as any)[GA4_DISABLE_PROPERTY] = true
+    click(link)
+    expect(gtag).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaks no contact event from private routes even with granted consent', () => {
+    window.history.pushState({}, '', '/admin/login')
+    mount()
+    const link = insert('<a href="tel:09126769048">تماس</a>')
+    click(link)
+    expect(gtag).not.toHaveBeenCalled()
+
+    window.history.pushState({}, '', '/auth/callback')
+    click(link)
+    expect(gtag).not.toHaveBeenCalled()
+  })
+
+  it('suppresses contact events in non-production deployments', () => {
+    mount(<ContactInteractionTracker analyticsDeployment="non-production" />)
+    const link = insert('<a href="tel:09126769048">تماس</a>')
+    const event = click(link)
+    expect(gtag).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+  })
+
+  it('still emits the approved payload after consent on a public route', () => {
+    window.history.pushState({}, '', '/articles/example-slug')
+    mount()
+    const link = insert('<div class="article-content"><a href="tel:09126769048">تماس</a></div>')
+    click(link.querySelector('a')!)
+    expect(gtag).toHaveBeenCalledTimes(1)
+    expect(lastEventName()).toBe('phone_click')
+    expect(lastPayload()).toEqual({
+      contact_channel: 'phone',
+      contact_location: 'article_body',
+      page_type: 'article',
+      article_slug: 'example-slug',
+    })
   })
 })
