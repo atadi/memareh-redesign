@@ -35,15 +35,32 @@ import {
  *     (3) the authoritative runtime flag read by the contact tracker,
  *     (4) no explicit page_view and no other events from this app, and
  *     (5) Vercel Analytics beforeSend returning null.
- * - `send_page_view: false` plus a single explicit canonical page_view per
- *   eligible route (only allowlisted campaign query parameters are retained),
- *   eligible route avoids both duplicate initial and duplicate route-change
- *   page views. See page_view_strategy.md for the required owner-side step.
+ * - A single deterministic ordered initialization routine queues
+ *   `js` -> `set` -> `config` (`send_page_view: false`) through the existing
+ *   gtag/dataLayer queue BEFORE the first explicit page_view; the route is
+ *   marked as tracked only after the command is successfully dispatched.
+ *   `send_page_view: false` + one explicit canonical page_view per eligible
+ *   route (only allowlisted campaign query parameters are retained) avoids
+ *   duplicate initial and route-change page views.
  */
 type BoundaryWindow = Window & {
   dataLayer?: unknown[]
   gtag?: (...args: unknown[]) => void
   [key: string]: any
+}
+
+/**
+ * Deterministic GA4 initialization using the existing gtag queue: all three
+ * commands are queued in order and processed by gtag.js when it loads. This
+ * replaces the inline afterInteractive config Script, whose execution could
+ * occur after an explicit page_view had already been queued.
+ */
+function queueGa4Initialization(w: BoundaryWindow): void {
+  const gtag = w.gtag
+  if (typeof gtag !== 'function') throw new Error('gtag queue unavailable')
+  gtag('js', new Date())
+  gtag('set', 'allow_google_signals', false)
+  gtag('config', GA4_MEASUREMENT_ID, { send_page_view: false })
 }
 
 export function AnalyticsBoundary({
@@ -121,18 +138,28 @@ export function AnalyticsBoundary({
       return
     }
     if (!initialized.current) {
+      // 1-4: consent defaults, explicit consent, eligibility (above), then
+      // ordered destination configuration through the gtag queue. React state
+      // is NOT used as a proxy for tag initialization.
+      try {
+        queueGa4Initialization(w)
+      } catch {
+        return
+      }
       initialized.current = true
-      setShouldInit(true)
+      setShouldInit(true) // only renders the gtag.js loader + <Analytics />
     }
     // Exactly one page_view for this route, including after StrictMode effects.
+    // 5: dispatched AFTER configuration; marked tracked only on success.
     if (lastPageView.current === pathname) return
-    lastPageView.current = pathname
-    w.gtag('event', 'page_view', {
-      page_location: explicitPageLocation(
-        pathname,
-        typeof window !== 'undefined' ? window.location.search : '',
-      ),
-    })
+    try {
+      w.gtag!('event', 'page_view', {
+        page_location: explicitPageLocation(pathname, w.location.search),
+      })
+      lastPageView.current = pathname
+    } catch {
+      // A failed dispatch must not mark the route as tracked.
+    }
   }, [allowed, pathname])
 
   return (
@@ -143,9 +170,6 @@ export function AnalyticsBoundary({
             src={`https://www.googletagmanager.com/gtag/js?id=${GA4_MEASUREMENT_ID}`}
             strategy="afterInteractive"
           />
-          <Script id="google-analytics" strategy="afterInteractive">
-            {`gtag('js', new Date()); gtag('set', 'allow_google_signals', false); gtag('config', '${GA4_MEASUREMENT_ID}', {send_page_view: false});`}
-          </Script>
           <Analytics
             beforeSend={(event: BeforeSendEvent) => sanitizeVercelEvent(event, allowedRef.current)}
           />
