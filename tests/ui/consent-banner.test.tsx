@@ -164,12 +164,18 @@ describe('desktop presentation', () => {
     expect(panel()?.className).toContain('sm:p-4')
   })
 
-  it('applies ~85% background-only transparency with 7px backdrop blur', () => {
+  it('applies ~65% background-only transparency with 2px backdrop blur', () => {
     mount()
     const section = panel() as HTMLElement
-    expect(section.className).toContain('bg-white/85')
-    expect(section.className).toContain('dark:bg-gray-900/85')
-    expect(section.className).toContain('backdrop-blur-[7px]')
+    expect(section.className).toContain('bg-white/65')
+    expect(section.className).toContain('dark:bg-gray-900/65')
+    expect(section.className).toContain('backdrop-blur-[2px]')
+    expect(section.className).not.toContain('bg-white/85')
+    expect(section.className).not.toContain('dark:bg-gray-900/85')
+    expect(section.className).not.toContain('backdrop-blur-[7px]')
+    expect(bannerSource).not.toContain('bg-white/85')
+    expect(bannerSource).not.toContain('dark:bg-gray-900/85')
+    expect(bannerSource).not.toContain('backdrop-blur-[7px]')
     expect(section.className).toContain('shadow-lg')
     expect(section.className).toContain('border-gray-200/80')
     // No whole-component opacity: text and buttons stay fully opaque.
@@ -177,6 +183,24 @@ describe('desktop presentation', () => {
     expect(bannerSource).not.toMatch(/\bopacity-/)
     expect(section.querySelector('h2')?.className).toContain('text-gray-900')
     expect(section.querySelector('p')?.className).toContain('text-gray-700')
+  })
+
+  it('has no opaque parent or child background overriding the panel transparency', () => {
+    mount()
+    const wrapper = container.querySelector('.pointer-events-none[dir="rtl"]') as HTMLElement
+    expect(wrapper.className).not.toMatch(/\bbg-/)
+    const section = panel() as HTMLElement
+    // Exactly one background utility pair on the panel itself.
+    expect(section.className.match(/\bbg-white\/65\b/g)).toHaveLength(1)
+    expect(section.className.match(/\bdark:bg-gray-900\/65\b/g)).toHaveLength(1)
+    // Text and link children have no background at all.
+    for (const child of ['h2', 'p', 'a[href="/privacy"]']) {
+      expect(section.querySelector(child)?.className).not.toMatch(/\bbg-/)
+    }
+    // Buttons keep their intentionally solid, unchanged styling (small controls,
+    // not an overlay covering the panel).
+    expect(button(BANNER_ACCEPT_LABEL).className).toContain('bg-white')
+    expect(button(BANNER_REJECT_LABEL).className).toContain('bg-white')
   })
 
   it('stays below the sticky top contact controls (z-50) with no bottom contact CTA collision', () => {

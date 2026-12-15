@@ -42,8 +42,8 @@ export function isPrivacyPolicyPath(pathname: string): boolean {
  * - Fixed bottom-RIGHT (physical `right-0`/`bottom-0`; no RTL logical or
  *   centered full-width overlay), z-40 below the sticky top header (z-50)
  *   that holds every telephone / WhatsApp / emergency contact control.
- * - ~85% opaque background ONLY (text and buttons stay fully opaque) with a
- *   7px backdrop blur; underlying content remains partially visible.
+ * - ~65% opaque background ONLY (text and buttons stay fully opaque) with a
+ *   2px backdrop blur; underlying content remains partially visible.
  * - Compact mobile footprint (p-3, 12px body text, horizontal buttons,
  *   >=40px touch targets, no ordinary-viewport scrolling, safe-area inset).
  * - Suppressed entirely on /privacy so the whole policy can be read; the
@@ -82,7 +82,7 @@ export function ConsentBanner() {
       <section
         role="region"
         aria-label={BANNER_TITLE}
-        className="pointer-events-auto max-h-[calc(100dvh-24px)] w-[400px] max-w-full overflow-y-auto rounded-2xl border border-gray-200/80 bg-white/85 p-3 shadow-lg backdrop-blur-[7px] sm:p-4 dark:border-gray-700/80 dark:bg-gray-900/85"
+        className="pointer-events-auto max-h-[calc(100dvh-24px)] w-[400px] max-w-full overflow-y-auto rounded-2xl border border-gray-200/80 bg-white/65 p-3 shadow-lg backdrop-blur-[2px] sm:p-4 dark:border-gray-700/80 dark:bg-gray-900/65"
       >
         <h2 className="mb-1 text-sm font-bold text-gray-900 sm:text-base dark:text-gray-50">
           {BANNER_TITLE}
