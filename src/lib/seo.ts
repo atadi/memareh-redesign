@@ -402,6 +402,35 @@ export function buildContactMetadata(siteUrl: string): Metadata {
   }
 }
 
+/** Public Persian privacy policy page. Self-canonical, indexable, one H1. */
+export function buildPrivacyMetadata(siteUrl: string): Metadata {
+  const title = 'سیاست حریم خصوصی گروه معماره'
+  const description =
+    'سیاست حریم خصوصی گروه معماره: نحوه استفاده از اطلاعات بازدید وب\u200cسایت، ابزارهای اختیاری تحلیل، رضایت شما و مدیریت ترجیحات حریم خصوصی.'
+  const url = `${siteUrl}/privacy`
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: {
+      title,
+      description,
+      url,
+      siteName: SITE_NAME,
+      locale: 'fa_IR',
+      type: 'website',
+      images: [DEFAULT_SOCIAL_IMAGE],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title,
+      description,
+      images: [DEFAULT_OG_IMAGE],
+    },
+    robots: { index: true, follow: true },
+  }
+}
+
 export function buildRobots(siteUrl: string): MetadataRoute.Robots {
   return {
     rules: {
@@ -446,6 +475,7 @@ export function buildPublicSitemap(
       ...(latest ? { lastModified: latest } : {}),
     },
     { url: `${siteUrl}/contact-us` },
+    { url: `${siteUrl}/privacy` },
     ...validArticles.map((article) => ({
       url: articlePublicUrl(siteUrl, article.slug),
       lastModified: article.updated_at ? new Date(article.updated_at) : new Date(),

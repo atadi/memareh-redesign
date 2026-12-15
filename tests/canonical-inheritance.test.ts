@@ -67,7 +67,7 @@ describe('canonical metadata inheritance', () => {
 
   it('leaves sitemap and permanent redirects untouched', () => {
     const urls = buildPublicSitemap(SITE, [{ slug: 'a', updated_at: null }]).map((e) => e.url)
-    expect(urls).toEqual([SITE, `${SITE}/articles`, `${SITE}/contact-us`, `${SITE}/articles/a`])
+    expect(urls).toEqual([SITE, `${SITE}/articles`, `${SITE}/contact-us`, `${SITE}/privacy`, `${SITE}/articles/a`])
     expect(buildPublicRedirects()).toHaveLength(13)
   })
 })
