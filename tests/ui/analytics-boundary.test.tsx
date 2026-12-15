@@ -15,6 +15,15 @@ vi.mock('next/script', () => ({
   default: (props: { src?: string; id?: string; children?: string }) => {
     if (!env.scripts.some((s) => s.id === props.id && s.src === props.src)) {
       env.scripts.push({ src: props.src, id: props.id, children: props.children })
+      if (props.children) {
+        // Execute inline afterInteractive script content against the gtag mock,
+        // so command ORDER is observable, not just script existence.
+        try {
+          new Function('gtag', props.children)((window as any).gtag)
+        } catch {
+          /* malformed inline content must not break the mock */
+        }
+      }
     }
     return null
   },
@@ -28,6 +37,7 @@ vi.mock('@vercel/analytics/next', () => ({
 }))
 
 import { AnalyticsBoundary } from '@/components/AnalyticsBoundary'
+import { matchContactHref } from '@/lib/analytics'
 import {
   ANALYTICS_ENABLED_FLAG,
   GA4_DISABLE_PROPERTY,
@@ -60,12 +70,66 @@ function navigate(path: string) {
   act(() => root.render(<AnalyticsBoundary deployment="production" hostname={HOST} />))
 }
 
+function navigateStrict(path: string) {
+  env.pathname = path
+  act(() =>
+    root.render(
+      <StrictMode>
+        <AnalyticsBoundary deployment="production" hostname={HOST} />
+      </StrictMode>,
+    ),
+  )
+}
+
 function pageViews() {
   return gtag.mock.calls.filter((c) => c[0] === 'event' && c[1] === 'page_view')
 }
 
 function consentCalls() {
   return gtag.mock.calls.filter((c) => c[0] === 'consent')
+}
+
+/** Flatten every gtag command into an ordered, comparable sequence. */
+function commandSequence(): string[] {
+  return gtag.mock.calls.map((c) => {
+    if (c[0] === 'consent') return `consent:${c[1]}:${(c[2] as any)?.analytics_storage}`
+    if (c[0] === 'event') return `event:${c[1]}`
+    return String(c[0])
+  })
+}
+
+/** Consent defaults -> granted -> js -> set -> config -> explicit page_view. */
+function assertInitOrder() {
+  const seq = commandSequence()
+  for (const command of [
+    'consent:default:denied',
+    'consent:update:granted',
+    'js',
+    'set',
+    'config',
+    'event:page_view',
+  ]) {
+    expect(seq, `missing ${command} in ${JSON.stringify(seq)}`).toContain(command)
+  }
+  const at = (command: string) => seq.indexOf(command)
+  expect(at('consent:default:denied')).toBeLessThan(at('consent:update:granted'))
+  expect(at('consent:update:granted')).toBeLessThan(at('js'))
+  expect(at('js')).toBeLessThan(at('set'))
+  expect(at('set')).toBeLessThan(at('config'))
+  expect(at('config')).toBeLessThan(at('event:page_view'))
+  expect(seq.filter((s) => s === 'config')).toHaveLength(1)
+  expect(seq.filter((s) => s === 'event:page_view')).toHaveLength(1)
+  const config = gtag.mock.calls.find((c) => c[0] === 'config')
+  expect(config?.[1]).toBe('G-EVR583NXGN')
+  expect(config?.[2]).toEqual({ send_page_view: false })
+  expect(gtag.mock.calls.find((c) => c[0] === 'set')?.[1]).toBe('allow_google_signals')
+}
+
+function grantConsent() {
+  act(() => {
+    writeConsentPreference('granted')
+    window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT))
+  })
 }
 
 beforeEach(() => {
@@ -118,10 +182,12 @@ describe('AnalyticsBoundary — Basic Consent Mode', () => {
     writeConsentPreference('granted')
     mount()
     expect(env.scripts.filter((s) => s.src?.includes('gtag/js'))).toHaveLength(1)
-    expect(env.scripts.filter((s) => s.id === 'google-analytics')).toHaveLength(1)
-    expect(env.scripts.find((s) => s.id === 'google-analytics')?.children).toContain(
-      'send_page_view: false',
-    )
+    expect(env.scripts.filter((s) => s.children)).toHaveLength(0) // no inline config Script
+    expect(gtag.mock.calls.find((c) => c[0] === 'config')).toEqual([
+      'config',
+      'G-EVR583NXGN',
+      { send_page_view: false },
+    ])
     expect(env.analyticsRenders).toBe(1)
     expect(flags()[GA4_DISABLE_PROPERTY]).toBe(false)
     expect(flags()[ANALYTICS_ENABLED_FLAG]).toBe(true)
@@ -265,5 +331,134 @@ describe('AnalyticsBoundary — Basic Consent Mode', () => {
     expect(env.scripts).toHaveLength(0)
     expect(pageViews()).toHaveLength(0)
     expect(flags()[ANALYTICS_ENABLED_FLAG]).toBe(false)
+  })
+
+  it('queues GA4 configuration BEFORE the initial explicit page_view on first acceptance', () => {
+    mount()
+    grantConsent()
+    assertInitOrder()
+  })
+})
+
+describe('AnalyticsBoundary — deterministic initialization ordering', () => {
+  it('initial document load with stored consent is ordered', () => {
+    writeConsentPreference('granted')
+    mount()
+    assertInitOrder()
+  })
+
+  it('initialization under StrictMode is ordered exactly once', () => {
+    writeConsentPreference('granted')
+    mount('production', true)
+    assertInitOrder()
+    expect(commandSequence().filter((s) => s === 'config')).toHaveLength(1)
+    expect(commandSequence().filter((s) => s === 'js')).toHaveLength(1)
+  })
+
+  it('public-to-public navigation keeps one config and adds one page_view per route', () => {
+    writeConsentPreference('granted')
+    mount()
+    assertInitOrder()
+    navigate('/articles/example-slug')
+    const seq = commandSequence()
+    expect(seq.filter((s) => s === 'config')).toHaveLength(1)
+    expect(seq.filter((s) => s === 'event:page_view')).toHaveLength(2)
+    expect(seq.indexOf('config')).toBeLessThan(seq.indexOf('event:page_view'))
+    expect(pageViews().at(-1)?.[2]).toEqual({
+      page_location: 'https://www.memareh.com/articles/example-slug',
+    })
+  })
+
+  it('a full page reload re-initializes with the correct order and no arbitrary delay', () => {
+    writeConsentPreference('granted')
+    mount()
+    assertInitOrder()
+    // Simulate a fresh document: new React root, fresh refs, fresh mocks.
+    act(() => root.unmount())
+    document.body.innerHTML = ''
+    env.scripts = []
+    env.beforeSend = null
+    env.analyticsRenders = 0
+    gtag.mockReset()
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    mount()
+    assertInitOrder()
+  })
+
+  it('consent withdrawal keeps config single and dispatches no further page_view', () => {
+    writeConsentPreference('granted')
+    mount()
+    assertInitOrder()
+    act(() => {
+      clearConsentPreference()
+      notifyConsentChange(null)
+    })
+    const seq = commandSequence()
+    expect(seq.filter((s) => s === 'config')).toHaveLength(1)
+    expect(seq.filter((s) => s === 'event:page_view')).toHaveLength(1)
+    expect(seq.at(-1)).toBe('consent:update:denied')
+    expect(flags()[GA4_DISABLE_PROPERTY]).toBe(true)
+  })
+
+  it('re-acceptance does not repeat configuration and dispatches one new page_view', () => {
+    writeConsentPreference('granted')
+    mount()
+    act(() => {
+      clearConsentPreference()
+      notifyConsentChange(null)
+    })
+    grantConsent()
+    const seq = commandSequence()
+    expect(seq.filter((s) => s === 'config')).toHaveLength(1)
+    expect(seq.filter((s) => s === 'event:page_view')).toHaveLength(2)
+    expect(seq.lastIndexOf('consent:update:granted')).toBeLessThan(seq.lastIndexOf('event:page_view'))
+    expect(seq.indexOf('config')).toBeLessThan(seq.lastIndexOf('event:page_view'))
+  })
+
+  it('public-to-private navigation preserves ordering and suppresses collection', () => {
+    writeConsentPreference('granted')
+    mount()
+    navigate('/admin/users')
+    assertInitOrder()
+    expect(commandSequence().filter((s) => s === 'event:page_view')).toHaveLength(1)
+  })
+
+  it('private-to-public navigation initializes in order on first eligible route', () => {
+    writeConsentPreference('granted')
+    env.pathname = '/admin'
+    mount()
+    expect(commandSequence().filter((s) => s === 'config')).toHaveLength(0)
+    navigate('/')
+    assertInitOrder()
+  })
+
+  it('duplicate prevention across repeated renders, StrictMode and same-path navigation', () => {
+    writeConsentPreference('granted')
+    mount('production', true)
+    mount('production', true)
+    navigateStrict('/')
+    navigateStrict('/')
+    expect(commandSequence().filter((s) => s === 'config')).toHaveLength(1)
+    expect(commandSequence().filter((s) => s === 'event:page_view')).toHaveLength(1)
+    expect(commandSequence().filter((s) => s === 'set')).toHaveLength(1)
+  })
+
+  it('preview (non-production) never queues GA4 initialization or page_view commands', () => {
+    writeConsentPreference('granted')
+    mount('non-production')
+    const seq = commandSequence()
+    for (const command of ['js', 'set', 'config', 'event:page_view']) {
+      expect(seq).not.toContain(command)
+    }
+    expect(env.scripts).toHaveLength(0)
+  })
+
+  it('contact-event destination validation remains intact', () => {
+    expect(matchContactHref('tel:+989126769048')).toBe('phone')
+    expect(matchContactHref('https://wa.me/989126769048')).toBe('whatsapp')
+    expect(matchContactHref('tel:02120117')).toBeNull()
+    expect(matchContactHref('https://wa.me.evil.com/989126769048')).toBeNull()
   })
 })
